@@ -2,6 +2,8 @@ import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } f
 import { Button } from '@/components/ui/button'
 import { cueAt } from '@/core/editor'
 import { TAG, type Cue } from '@/core/srt'
+import type { Format } from '@/core/subtitles'
+import { decodeEntities } from '@/core/vtt'
 import { clock } from '@/lib/utils'
 
 export interface PlayerHandle {
@@ -15,6 +17,7 @@ export interface PlayerHandle {
 interface Props {
   ref: Ref<PlayerHandle>
   cues: readonly Cue[]
+  format: Format
   hasSuggestion(id: number): boolean
   mediaUrl?: string
   onLine(id: number): void
@@ -24,7 +27,7 @@ interface Props {
 
 const BARS = 72
 
-export function Player({ ref, cues, hasSuggestion, mediaUrl, onLine, onMediaError, onAddMedia }: Props) {
+export function Player({ ref, cues, format, hasSuggestion, mediaUrl, onLine, onMediaError, onAddMedia }: Props) {
   const media = useRef<HTMLVideoElement>(null)
   const [time, setTime] = useState(0)
   const [playing, setPlaying] = useState(false)
@@ -86,7 +89,8 @@ export function Player({ ref, cues, hasSuggestion, mediaUrl, onLine, onMediaErro
     return { from, height: here.length ? 12 + Math.min(1, pace / 20) * 40 : 4, marked: here.some((cue) => hasSuggestion(cue.id)) }
   }), [cues, hasSuggestion, length])
 
-  const caption = showing?.text.replace(TAG, '')
+  const plain = showing?.text.replace(TAG, '')
+  const caption = plain && format === 'vtt' ? decodeEntities(plain) : plain
   return (
     <section aria-label="Player" className="flex min-h-0 flex-col justify-center gap-3 bg-stage p-3 text-stage-foreground lg:gap-5 lg:p-7">
       <div className="relative flex min-h-24 items-center justify-center overflow-hidden rounded-[14px] bg-black/40 max-lg:h-[24dvh] lg:aspect-video">

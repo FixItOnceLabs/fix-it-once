@@ -11,6 +11,7 @@ export default defineConfig({
   retries: 0,
   expect: { timeout: 5000 },
   use: {
+    actionTimeout: 8000,
     baseURL: 'http://localhost:4173',
     ...devices['Desktop Chrome'],
     userAgent: undefined,

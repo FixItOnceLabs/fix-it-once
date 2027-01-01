@@ -1,19 +1,25 @@
 import { describe, expect, it, test } from 'vitest'
-import { cueAt, editCue, emptyProject, forgetWord, skipWord, useWord, useWordEverywhere, type Project } from '@/core/editor'
+import { formatCsv, formatJson, parseCsv, parseJson, parsePasted } from '@/core/bookfile'
+import { cueAt, editCue, emptyProject, findMatches, skipName, useMatches, useName, type Project } from '@/core/editor'
 import { findHits, replaceAll } from '@/core/matching'
-import { findCorrections, findSuggestions, remember } from '@/core/memory'
+import { findCorrections, findSuggestions } from '@/core/memory'
+import { fromPairs, makeName, mergeNames, remember, removeName, saveName, type NameBook } from '@/core/names'
 import { decodeText, formatSrt, parseSrt } from '@/core/srt'
-import { formatWordList, mergeWords, parseWordList } from '@/core/wordlist'
+import { formatSubtitles, parseSubtitles } from '@/core/subtitles'
 
 const stamp = (s: number) => `00:00:${String(s).padStart(2, '0')}`
 const srt = (...texts: string[]) =>
   texts.map((t, i) => `${i + 1}\n${stamp(i * 2 + 1)},250 --> ${stamp(i * 2 + 2)},900\n${t}`).join('\n\n') + '\n'
+/** Old spelling to new, the way the first version saved them. */
+const book = (words: Record<string, string>) => fromPairs(Object.entries(words))
+const pairs = (names: NameBook) => Object.fromEntries([...names.values()].flatMap((n) => n.wrong.map((w) => [w, n.name])))
+const named = (...names: string[]): NameBook => new Map(names.map((n) => [n, makeName(n)]))
 const project = (words: Record<string, string>, ...texts: string[]): Project =>
-  ({ ...emptyProject, cues: parseSrt(srt(...texts)), words: new Map(Object.entries(words)) })
+  ({ ...emptyProject, cues: parseSrt(srt(...texts)), names: book(words) })
 const texts = (p: Project) => p.cues.map((c) => c.text)
-const taught = (before: string, after: string) => Object.fromEntries(remember(new Map(), findCorrections(before, after)))
+const taught = (before: string, after: string) => pairs(remember(new Map(), findCorrections(before, after)))
 const suggested = (words: Record<string, string>, text: string) =>
-  findSuggestions(new Map(Object.entries(words)), { text, skipped: [] }).map((s) => s.from)
+  findSuggestions(book(words), { text, skipped: [] }).map((s) => s.from)
 
 describe('SRT files', () => {
   it('opens and exports without changing anything', () => {
@@ -88,9 +94,9 @@ describe('learning from corrections', () => {
     ['Japanese, no spaces', '東亰に行く', '東京に行く', '私は東亰が好き', '私は東京が好き'],
     ['Thai, no spaces', 'ฉันรักกรุงเทบมาก', 'ฉันรักกรุงเทพมาก', 'ไปกรุงเทบกัน', 'ไปกรุงเทพกัน'],
   ])('%s', (_name, before, after, later, want) => {
-    const pairs = findCorrections(before, after)
-    expect(pairs).toHaveLength(1)
-    expect(replaceAll(later, pairs[0]!.from.toLowerCase(), pairs[0]!.to)).toBe(want)
+    const found = findCorrections(before, after)
+    expect(found).toHaveLength(1)
+    expect(replaceAll(later, found[0]!.from.toLowerCase(), found[0]!.to)).toBe(want)
   })
   test.each([
     ['hello there', 'hello, there!'], ['wait...what now', 'wait... what now'], ['one two', '“one” — two'],
@@ -106,62 +112,207 @@ describe('learning from corrections', () => {
     let p = project({}, 'see Jon')
     p = editCue(p, 0, 'see John').project
     p = editCue(p, 0, 'see Jon').project
-    expect(Object.fromEntries(p.words)).toEqual({ john: 'Jon' })
+    expect(pairs(p.names)).toEqual({ john: 'Jon' })
   })
   it('follows a correction made in two steps', () => {
     let p = project({}, 'teh end')
     p = editCue(p, 0, 'th end').project
     p = editCue(p, 0, 'the end').project
-    expect(Object.fromEntries(p.words)).toEqual({ teh: 'the', th: 'the' })
+    expect(pairs(p.names)).toEqual({ teh: 'the', th: 'the' })
   })
 })
 
 describe('editing', () => {
-  it('uses a word in one line only', () => {
-    const p = useWord(project({ teh: 'the' }, 'teh one', 'teh two'), 1, { from: 'teh', to: 'the' })
-    expect(texts(p)).toEqual(['teh one', 'the two'])
+  const first = (p: Project, id: number) => findSuggestions(p.names, p.cues[id]!)[0]!
+  it('uses a name in one line only', () => {
+    const before = project({ teh: 'the' }, 'teh one', 'teh two')
+    expect(texts(useName(before, 1, first(before, 1)))).toEqual(['teh one', 'the two'])
   })
-  it('uses a word everywhere except where it was skipped', () => {
-    const p = skipWord(project({ teh: 'the', dgo: 'dog' }, 'teh dgo', 'teh two', 'teh three'), 1, 'teh')
-    expect(texts(useWordEverywhere(p, ['teh']))).toEqual(['the dgo', 'teh two', 'the three'])
-    expect(texts(useWordEverywhere(p))).toEqual(['the dog', 'teh two', 'the three'])
-  })
-  it('forgets a word and its suggestions', () => {
-    const p = forgetWord(project({ teh: 'the', dgo: 'dog' }, 'teh dgo'), 'teh')
-    expect(findSuggestions(p.words, p.cues[0]!).map((s) => s.from)).toEqual(['dgo'])
+  it('changes only the matches that were approved', () => {
+    const p = skipName(project({ teh: 'the', dgo: 'dog' }, 'teh dgo', 'teh two', 'teh three'), 1, 'teh')
+    expect(texts(useMatches(p, findMatches(p, ['the'])))).toEqual(['the dgo', 'teh two', 'the three'])
+    expect(texts(useMatches(p, findMatches(p)))).toEqual(['the dog', 'teh two', 'the three'])
+    expect(texts(useMatches(p, findMatches(p).slice(2)))).toEqual(['teh dgo', 'teh two', 'the three'])
+    expect(useMatches(p, []).cues).toEqual(p.cues)
   })
   it('never changes the old project, so undo is safe', () => {
     const before = project({}, 'teh end')
     editCue(before, 0, 'the end')
-    expect([texts(before), before.words.size]).toEqual([['teh end'], 0])
+    expect([texts(before), before.names.size]).toEqual([['teh end'], 0])
   })
   it('removes a blank line typed in a subtitle', () =>
     expect(texts(editCue(project({}, 'one'), 0, 'top\n\nbottom').project)).toEqual(['top\nbottom']))
 })
 
-describe('word lists', () => {
-  it('exports and imports the same words', () => {
-    const words = new Map([['wooloomooloo', 'Woolloomooloo'], ['東亰', '東京'], ['42', 'forty-two']])
-    expect(parseWordList(formatWordList(words))).toEqual(words)
+describe('the name book', () => {
+  it('moves over every saved correction', () => {
+    const old = { wooloomooloo: 'Woolloomooloo', wulamulu: 'Woolloomooloo', teh: 'the', parramatta: 'Parramatta', 東亰: '東京' }
+    const moved = book(old)
+    expect(moved.size).toBe(4)
+    expect(pairs(moved)).toEqual(old)
   })
-  it('refuses files that are not word lists', () => {
-    for (const source of ['', 'hi', 'null', '[]', '{"words":[]}', '{"app":"fix-once"}']) expect(parseWordList(source)).toBeUndefined()
+  it('keeps a wrong spelling under one name only', () => {
+    let names = saveName(book({ jon: 'John' }), makeName('Jonathan', { wrong: ['Jon', 'jonathon'] }))
+    expect(pairs(names)).toEqual({ jon: 'Jonathan', jonathon: 'Jonathan' })
+    names = saveName(names, makeName('Jonathan M', { wrong: ['jon'] }), 'Jonathan')
+    expect([...names.keys()]).toEqual(['Jonathan M'])
   })
-  it('leaves out broken entries', () =>
-    expect(parseWordList(JSON.stringify({ app: 'fix-once', words: [null, 3, { from: 'a' }, { from: ' ', to: 'x' }, { from: 'x', to: 'x' }, { from: ' Teh ', to: 'the' }] })))
-      .toEqual(new Map([['teh', 'the']])))
-  it('keeps your own word when both lists have it', () => {
-    const merged = mergeWords(new Map([['jon', 'John']]), new Map([['jon', 'Jonn'], ['teh', 'the']]))
-    expect(merged).toEqual({ words: new Map([['jon', 'John'], ['teh', 'the']]), added: 1, kept: 1 })
+  it('never treats a name you typed in as a wrong spelling', () => {
+    const p = editCue({ ...project({}, 'see John'), names: named('John') }, 0, 'see Jon')
+    expect([...p.project.names.keys()]).toEqual(['John'])
+    expect(p.learned).toEqual([])
+  })
+  it('learns the name itself from a possessive', () => {
+    expect(taught("wulamulu's wharf", "Woolloomooloo's wharf")).toEqual({ wulamulu: 'Woolloomooloo' })
+    expect(taught('shivorns book', "Siobhan's book")).toEqual({ shivorn: 'Siobhan' })
+    expect(taught('its fine', "it's fine")).toEqual({ its: "it's" })
+  })
+  it('leaves words marked "keep as is" alone', () => {
+    const names = new Map([...named('Yaara Kumar', 'Jugaad'), ['jugad', makeName('jugad', { keep: true })]])
+    expect(findSuggestions(names, { text: 'total jugad, jugaad', skipped: [] }).map((s) => s.from)).toEqual(['jugaad'])
+  })
+  it('adds an imported list without replacing your own', () => {
+    const mine = saveName(book({ jon: 'John' }), makeName('Priyanka', { note: 'mine' }))
+    const { book: names, ...counts } = mergeNames(mine, [
+      makeName('Jonn', { wrong: ['jon', 'jhon'] }), makeName('Priyanka', { note: 'theirs', wrong: ['prianka'], other: { hi: 'प्रियंका' } }), makeName('John')])
+    expect(pairs(names)).toEqual({ jon: 'John', jhon: 'Jonn', prianka: 'Priyanka' })
+    expect(names.get('Priyanka')).toMatchObject({ note: 'mine', other: { hi: 'प्रियंका' } })
+    expect(counts).toEqual({ added: 1, updated: 2, same: 0, kept: 1 })
+  })
+  it('deletes a name and its suggestions', () =>
+    expect(findSuggestions(removeName(book({ teh: 'the', dgo: 'dog' }), 'the'), { text: 'teh dgo', skipped: [] }).map((s) => s.from)).toEqual(['dgo']))
+})
+
+describe('name book files', () => {
+  const full: NameBook = new Map([
+    makeName('Woolloomooloo', { wrong: ['wulamulu', 'wulu mulu'], note: 'Suburb, "the Loo"', other: { ms: 'W', zh: '乌卢姆鲁', hi: 'वूलूमूलू', te: 'వూలూమూలూ' } }),
+    makeName('yaar', { keep: true, note: '=1+1' }), makeName("O'Brien; Sons, Pty"), makeName('@glow'), makeName('-5', { note: "'=x" }),
+  ].map((n) => [n.name, n]))
+  const list = [...full.values()]
+  it('JSON and CSV read back the same', () => {
+    expect(parseJson(formatJson(full))).toEqual(list)
+    expect(parseCsv(formatCsv(full))).toEqual(list)
+  })
+  it('a spreadsheet never sees a formula', () => expect(formatCsv(full)).not.toMatch(/(^|,)"?[=+@-]/m))
+  it('reads CSV from other programs', () => {
+    expect(parseCsv('Note;Name\r\nmy friend;Priyanka\r\n;"Kuala\nLumpur"\r\n;;\r\n').map((n) => [n.name, n.note])).toEqual([['Priyanka', 'my friend'], ['Kuala Lumpur', '']])
+    expect(parseCsv('Siobhan,shivorn|shivon\nCoogee').map((n) => [n.name, n.wrong])).toEqual([['Siobhan', ['shivorn', 'shivon']], ['Coogee', []]])
+  })
+  it('reads word lists from the first version', () => {
+    const words = [null, 3, { from: 'a' }, { from: ' ', to: 'x' }, { from: 'x', to: 'x' }, { from: ' Teh ', to: 'the' }]
+    expect(parseJson(JSON.stringify({ app: 'fix-once', version: 1, words }))).toEqual([makeName('the', { wrong: ['teh'], learned: true })])
+  })
+  it('refuses other files and skips broken entries', () => {
+    for (const source of ['', 'hi', 'null', '[]', '{"names":[]}', '{"app":"fix-once"}']) expect(parseJson(source)).toBeUndefined()
+    expect(parseJson(JSON.stringify({ app: 'fix-once', names: [null, 4, {}, { name: 5 }, { name: 'Ok', wrong: 'no', other: 7 }] }))).toEqual([makeName('Ok')])
+  })
+  it('reads a pasted list', () =>
+    expect(parsePasted('1. Priyanka\n- Kuala  Lumpur\r\n\nGlowberry, Kumora\nPriyanka\n3M').map((n) => n.name)).toEqual(['Priyanka', 'Kuala Lumpur', 'Glowberry', 'Kumora', '3M']))
+})
+
+describe('names that are nearly right', () => {
+  const names = named('Woolloomooloo', 'Parramatta', 'Cabramatta', 'Kuala Lumpur', 'Glowberry', 'Tharindu', 'Priyanka', 'Will', 'iPhone', 'IT', 'Abbott', 'Kumora', 'Coogee', 'Tafuna', 'Mariposa Grove')
+  const fixed = (text: string) => findSuggestions(names, { text, skipped: [] }).reduce((t, s) => replaceAll(t, s.from, s.to), text)
+  // Most of the wrong spellings here were written by a real speech recogniser.
+  test.each([
+    ['down to Wulamulu for lunch', 'down to Woolloomooloo for lunch'],
+    ['down to Wulu Mulu for lunch', 'down to Woolloomooloo for lunch'],
+    ['opens in Paramata next week', 'opens in Parramatta next week'],
+    ['the cabramata and paramatta shops', 'the Cabramatta and Parramatta shops'],
+    ['in koala lumper now', 'in Kuala Lumpur now'],
+    ['the glow berry cream', 'the Glowberry cream'],
+    ['After that thorindo, fix', 'After that Tharindu, fix'],
+    ["Paramata's shops, paramata’s", "Parramatta's shops, Parramatta’s"],
+    ['priyankas phone and PRIYANKA', 'Priyankas phone and Priyanka'],
+    ['one of the best schools, Cafuna', 'one of the best schools, Tafuna'],
+    ['the middle of Emerposa Grove', 'the middle of Mariposa Grove'],
+    ['my iphone', 'my iPhone'],
+    ['<i>wulu\nmulu</i>', '<i>Woolloomooloo</i>'],
+  ])('%s', (text, want) => expect(fixed(text)).toBe(want))
+  test.each([
+    'I will do it in IT', 'Parramatta is near Cabramatta', "Parramatta's shops and Priyankas", 'PARRAMATTA STATION', 'the lumpy koala', 'what about a bit more of both', 'the camera is cool',
+    '<v paramata>hello</v>', 'the glow of the berries',
+  ])('leaves alone: %s', (text) => expect(fixed(text)).toBe(text))
+  it('saves an approved near miss as a wrong spelling', () => {
+    const p = { ...project({}, 'in paramata', 'paramatas'), names }
+    const after = useMatches(p, findMatches(p))
+    expect(texts(after)).toEqual(['in Parramatta', 'Parramattas'])
+    expect(pairs(after.names)).toEqual({ paramata: 'Parramatta' })
+  })
+  it('a skipped near miss stays skipped in that line', () => {
+    const p = skipName({ ...project({}, 'in paramata', 'paramata'), names }, 0, 'paramata')
+    expect(findMatches(p).map((m) => m.cue.id)).toEqual([1])
   })
 })
 
+describe('VTT files', () => {
+  const vtt = `WEBVTT - My talk
+Kind: captions
+
+STYLE
+::cue { color: yellow }
+
+NOTE
+made by hand
+
+intro
+00:01.250 --> 00:02.900 align:start position:0%
+<v Priyanka>Tom &amp; wulamulu
+second line
+
+00:00:03.007 --> 01:00:04.999
+ 
+<00:00:03.500><c> rolling</c>
+
+NOTE last words
+`
+  it('opens and exports without changing a character', () => {
+    for (const source of [vtt, vtt.trimEnd(), 'WEBVTT\n\n00:01.000 --> 00:02.000\n\n\n\n00:03.000 --> 00:04.000\nx', 'WEBVTT\n\n00:01.000 --> 00:02.000\na\n00:03.000 --> 00:04.000\nb\n']) {
+      const file = parseSubtitles(source)
+      expect(file.format).toBe('vtt')
+      expect(formatSubtitles(file)).toBe(source)
+    }
+    expect(formatSubtitles(parseSubtitles('\ufeff' + vtt.replace(/\n/g, '\r\n')))).toBe(vtt)
+  })
+  it('reads the times and text', () =>
+    expect(parseSubtitles(vtt).cues.map((c) => [c.start, c.end, c.text])).toEqual([
+      [1.25, 2.9, '<v Priyanka>Tom &amp; wulamulu\nsecond line'], [3.007, 3604.999, ' \n<00:00:03.500><c> rolling</c>']]))
+  it('changes only the edited line', () => {
+    const p: Project = { ...emptyProject, ...parseSubtitles(vtt) }
+    expect(editCue(p, 1, p.cues[1]!.text).project).toBe(p)
+    expect(formatSubtitles(editCue(p, 0, '<v Priyanka>Tom &amp; Woolloomooloo\nsecond line').project)).toBe(vtt.replace('wulamulu', 'Woolloomooloo'))
+  })
+  it('an arrow typed in the text cannot break the file', () => {
+    const p = editCue({ ...emptyProject, ...parseSubtitles(vtt) }, 0, '00:09.000 --> 00:10.000').project
+    expect(parseSubtitles(formatSubtitles(p)).cues).toHaveLength(2)
+  })
+  it('converts to SRT, copying the times', () =>
+    expect(formatSubtitles(parseSubtitles(vtt), 'srt')).toBe(
+      '1\n00:00:01,250 --> 00:00:02,900\nTom & wulamulu\nsecond line\n\n2\n00:00:03,007 --> 01:00:04,999\n rolling\n'))
+  it('converts SRT to VTT, copying the times', () =>
+    expect(formatSubtitles(parseSubtitles('1\n00:00:01,001 --> 00:00:02,999 X1:40\n{\\an8}<i>R&D</i> <font color="red">a < b</font>\n'), 'vtt')).toBe(
+      'WEBVTT\n\n00:00:01.001 --> 00:00:02.999\n<i>R&amp;D</i> a &lt; b\n'))
+  it('a file with no subtitles has none', () => expect(parseSubtitles('WEBVTT\n\nNOTE hi').cues).toEqual([]))
+})
+
 it('checks 2,000 lines against 200 saved words in under a second', () => {
-  const words = new Map(Array.from({ length: 200 }, (_, i) => [`wrong${i}`, `Right${i}`]))
+  const words = fromPairs(Array.from({ length: 200 }, (_, i) => [`wrong${i}`, `Right${i}`]))
   const cues = Array.from({ length: 2000 }, (_, i) => ({ text: `This is line ${i} with wrong${i % 400} in it.`, skipped: [] }))
   const start = performance.now()
   expect(cues.filter((c) => findSuggestions(words, c).length)).toHaveLength(1000)
   const ms = performance.now() - start
   console.log(`2,000 lines x 200 words: ${Math.round(ms)} ms`)
+  expect(ms).toBeLessThan(1000)
+})
+
+it('looks for near misses of 200 names in 2,000 varied lines in under a second', () => {
+  const part = ['bar', 'ken', 'lu', 'mo', 'ti', 'sha', 'vel', 'nor', 'pri', 'gan', 'do', 'wes', 'ra', 'fi', 'col']
+  const word = (n: number) => part[n % 15]! + part[(n * 7 + 3) % 13]! + part[Math.floor(n / 15) % 15]!
+  const names = named(...Array.from({ length: 200 }, (_, i) => { const w = word(i * 3) + part[i % 11]; return w[0]!.toUpperCase() + w.slice(1) }))
+  const cues = Array.from({ length: 2000 }, (_, i) => ({ text: `so we ${word(i)} went over there with ${word(i * 7)} because everyone likes ${word(i * 31)}`, skipped: [] }))
+  const start = performance.now()
+  for (const cue of cues) findSuggestions(names, cue)
+  const ms = performance.now() - start
+  console.log(`near misses: ${Math.round(ms)} ms`)
   expect(ms).toBeLessThan(1000)
 })

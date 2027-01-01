@@ -1,8 +1,8 @@
 import { reducedMotion } from './utils'
 
-/** Sends a copy of the word just learned up to the "Your words" count. */
-export function flyToWords() {
-  const word = document.querySelector<HTMLElement>('[data-learned]'), count = document.getElementById('words-count')
+/** Sends a copy of the word just learned up to the "Name book" count. */
+export function flyToNames() {
+  const word = document.querySelector<HTMLElement>('[data-learned]'), count = document.getElementById('names-count')
   if (!word || !count || reducedMotion()) return
   const from = word.getBoundingClientRect(), to = count.getBoundingClientRect()
   if (!from.width || from.bottom < 0 || from.top > innerHeight) return

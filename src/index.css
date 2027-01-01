@@ -63,6 +63,9 @@
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
+/* A guess, not a spelling the user has fixed before. */
+.mark-guess { color: inherit; background: none; outline: 2px dashed #a88f00; outline-offset: -1px; }
+:root[data-theme='dark'] .mark-guess { outline-color: #ffe03a; }
 .mark-sweep { animation: sweep 0.5s var(--wait, 0s) cubic-bezier(0.3, 0, 0.1, 1) both; }
 @keyframes sweep { from { background-size: 0 100%; } }
 

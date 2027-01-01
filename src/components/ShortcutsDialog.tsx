@@ -12,7 +12,7 @@ const KEYS = [
   ['Play or pause', 'Alt P'],
   ['Undo', 'Ctrl Z'],
   ['Open a file', 'Ctrl O'],
-  ['Export SRT', 'Ctrl S'],
+  ['Export subtitles', 'Ctrl S'],
   ['Show this list', '?'],
 ] as const
 

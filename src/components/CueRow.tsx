@@ -1,6 +1,6 @@
 import { memo, useLayoutEffect, useRef, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react'
 import { Button } from '@/components/ui/button'
-import type { Pair, Suggestion } from '@/core/memory'
+import type { Suggestion } from '@/core/memory'
 import type { Cue } from '@/core/srt'
 import type { Recent } from '@/hooks/useEditor'
 import { clock, cn } from '@/lib/utils'
@@ -20,7 +20,7 @@ interface Props {
   onSave(id: number, text: string, keepFocus: boolean): void
   onCancel(id: number): void
   onMove(id: number, by: 1 | -1): void
-  onUse(id: number, pair: Pair): void
+  onUse(id: number, suggestion: Suggestion): void
   onSkip(id: number, from: string): void
 }
 

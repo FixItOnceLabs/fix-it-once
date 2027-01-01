@@ -2,6 +2,7 @@ import { Fragment, type CSSProperties, type ReactNode } from 'react'
 import { finder, fit } from '@/core/matching'
 import type { Suggestion } from '@/core/memory'
 import type { Recent } from '@/hooks/useEditor'
+import { cn } from '@/lib/utils'
 
 /** Only the first few lines animate. Hundreds at once would make a long file slow. */
 export const ANIMATED_LINES = 12
@@ -16,13 +17,13 @@ export function CueText({ text, suggestions, recent, order }: Props) {
   const marks: { at: number; length: number; node: (found: string) => ReactNode }[] = []
   const style = { '--wait': `${Math.min(order, 6) * 0.08}s` } as CSSProperties
 
-  for (const { to, hits } of suggestions)
+  for (const { to, hits, kind } of suggestions)
     for (const { at, found } of hits)
       marks.push({
         at, length: found.length, node: (old) => (
           <>
             <span data-at={at} className="text-muted-foreground line-through decoration-2">{old}</span>{' '}
-            <span data-at={at} data-fixed aria-hidden className={order < ANIMATED_LINES ? 'mark mark-sweep' : 'mark'} style={style}>{fit(old, to)}</span>
+            <span data-at={at} data-fixed aria-hidden className={cn('mark', kind !== 'saved' ? 'mark-guess' : order < ANIMATED_LINES && 'mark-sweep')} style={style}>{fit(old, to)}</span>
           </>
         ),
       })

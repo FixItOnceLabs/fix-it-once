@@ -1,4 +1,5 @@
-import type { FileKind, Files, Platform, Theme, ThemeStore, WordStore } from './types'
+import { fromPairs, type Name } from '@/core/names'
+import type { FileKind, Files, NameStore, Platform, Theme, ThemeStore } from './types'
 
 const done = <T>(request: IDBRequest<T>) =>
   new Promise<T>((resolve, reject) => {
@@ -6,41 +7,71 @@ const done = <T>(request: IDBRequest<T>) =>
     request.onerror = () => reject(request.error)
   })
 
-class IndexedDbWords implements WordStore {
-  private db?: Promise<IDBDatabase>
+const finished = (change: IDBTransaction) =>
+  new Promise<void>((resolve, reject) => {
+    change.oncomplete = () => resolve()
+    change.onabort = () => reject(change.error)
+  })
 
-  private open() {
-    // These stored names are from before the app was renamed. Changing them would lose people's words.
-    this.db ??= (async () => {
-      const request = indexedDB.open('fix-once', 1)
-      request.onupgradeneeded = () => request.result.createObjectStore('words')
-      return done(request)
-    })()
-    return this.db
-  }
+const openDb = (name: string, ...tables: string[]) => {
+  const request = indexedDB.open(name, 1)
+  request.onupgradeneeded = () => { for (const table of tables) request.result.createObjectStore(table) }
+  return done(request)
+}
+
+/** The corrections saved by the first version, old spelling to new. They are only read, so they stay as a safety copy. */
+async function oldWords(): Promise<[string, string][]> {
+  const db = await openDb('fix-once', 'words')
+  const table = db.transaction('words').objectStore('words')
+  const [keys, values] = await Promise.all([done(table.getAllKeys()), done(table.getAll())])
+  db.close()
+  return keys.map((key, i) => [String(key), String(values[i])])
+}
+
+/** `names` holds each entry under its correct spelling. `about` holds facts about the whole book. */
+class IndexedDbNames implements NameStore {
+  private db?: Promise<IDBDatabase>
+  private open = () => (this.db ??= openDb('fix-it-once', 'names', 'about'))
 
   async load() {
-    const table = (await this.open()).transaction('words').objectStore('words')
-    const [keys, values] = await Promise.all([done(table.getAllKeys()), done(table.getAll())])
-    return keys.map((key, i): [string, string] => [String(key), String(values[i])])
+    const db = await this.open()
+    if (!(await done(db.transaction('about').objectStore('about').get('moved')))) {
+      const old = fromPairs(await oldWords())
+      const change = db.transaction(['names', 'about'], 'readwrite'), about = change.objectStore('about')
+      // Asked again, because another window may have moved them by now.
+      if (!(await done(about.get('moved')))) {
+        for (const [key, entry] of old) change.objectStore('names').put(entry, key)
+        about.put(true, 'moved')
+        if (old.size) about.put(true, 'changed')
+      }
+      await finished(change)
+    }
+    const read = db.transaction(['names', 'about'])
+    const [names, changed] = await Promise.all([
+      done(read.objectStore('names').getAll() as IDBRequest<Name[]>), done(read.objectStore('about').get('changed'))])
+    return { names, backedUp: !changed }
   }
 
-  async save(changed: [string, string][], removed: string[]) {
-    const change = (await this.open()).transaction('words', 'readwrite')
-    const table = change.objectStore('words')
-    for (const [from, to] of changed) table.put(to, from)
-    for (const from of removed) table.delete(from)
-    await new Promise<void>((resolve, reject) => {
-      change.oncomplete = () => resolve()
-      change.onabort = () => reject(change.error)
-    })
+  async save(changed: Name[], removed: string[]) {
+    const change = (await this.open()).transaction(['names', 'about'], 'readwrite')
+    const table = change.objectStore('names')
+    for (const key of removed) table.delete(key)
+    for (const entry of changed) table.put(entry, entry.name)
+    change.objectStore('about').put(true, 'changed')
+    await finished(change)
+  }
+
+  async markBackedUp() {
+    const change = (await this.open()).transaction('about', 'readwrite')
+    change.objectStore('about').delete('changed')
+    await finished(change)
   }
 }
 
 const ACCEPT: Record<FileKind, string> = {
-  any: '.srt,video/*,audio/*',
-  srt: '.srt',
-  wordList: '.json',
+  any: '.srt,.vtt,video/*,audio/*',
+  subtitles: '.srt,.vtt',
+  names: '.csv,.json',
 }
 
 const files: Files = {
@@ -76,4 +107,4 @@ const theme: ThemeStore = {
   },
 }
 
-export const browserPlatform: Platform = { words: new IndexedDbWords(), files, theme }
+export const browserPlatform: Platform = { names: new IndexedDbNames(), files, theme }

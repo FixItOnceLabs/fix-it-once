@@ -41,16 +41,40 @@ class Editor {
     await this.page.keyboard.press('Enter')
     await expect(this.box()).toHaveCount(0)
   }
-  async words() {
-    await this.button(/^Your words/).click()
-    const list = await this.page.getByRole('dialog').locator('li > span').allTextContents()
+  book = () => this.button(/^Name ?book/)
+  dialog = () => this.page.getByRole('dialog')
+  /** What is in the name book: each name, then the wrong spellings it fixes. */
+  async names() {
+    await this.book().click()
+    const list = await this.dialog().locator('[data-name]').evaluateAll((all) =>
+      all.map((e) => [e.getAttribute('data-name'), e.textContent!.match(/Fixes (.*)/)?.[1]].filter(Boolean).join(' < ')))
     await this.page.keyboard.press('Escape')
     await expect(this.page.getByRole('dialog')).toHaveCount(0)
     return list
   }
-  async saved(name: string | RegExp = 'Export SRT') {
+  /** Ends with a real key press, because in Firefox React doesn't notice text that Playwright puts in by itself. */
+  async type(label: string | RegExp, text: string) {
+    await this.page.getByLabel(label, { exact: true }).click()
+    await this.page.keyboard.press('ControlOrMeta+A')
+    await this.page.keyboard.insertText(text)
+    await this.page.keyboard.press('Space')
+  }
+  async addNames(pasted: string) {
+    await this.type(/^People, places/, pasted)
+    await this.button('Add names').click()
+  }
+  /** Opens the review list and approves what is ticked in it. */
+  async fixAll(offer: string | RegExp = /^Fix (all|1 match)/) {
+    await this.button(offer).click()
+    await this.dialog().getByRole('button', { name: /^Fix/ }).click()
+  }
+  /** Exports in the given format, or presses the named button. */
+  async saved(what: string = 'SRT') {
     const download = this.page.waitForEvent('download')
-    await this.button(name).click()
+    if (/^(SRT|VTT)$/.test(what)) {
+      await this.button('Export').click()
+      await this.page.getByRole('menuitem', { name: new RegExp(`^${what}`) }).click()
+    } else await this.button(what).click()
     const result = await download
     return { name: result.suggestedFilename(), text: readFileSync(await result.path(), 'utf8') }
   }
@@ -87,19 +111,19 @@ test('a corrected word is remembered after a reload', async ({ app, page }) => {
     await app.button('Try a sample').click()
     await expect(app.use(0)).toHaveAccessibleName('Use it: change wooloomooloo to Woolloomooloo')
   }
-  await expect(app.notice()).toContainText('3 lines have words you have fixed before.')
+  await expect(app.notice()).toContainText('3 matches for your name book.')
 })
 
 test('Use it changes one line, Skip leaves it, and the bar fixes the rest', async ({ app }) => {
   await app.open('teh one', 'teh two', 'teh three', 'teh four', 'teh five')
   await app.edit(0, 'the one')
-  await expect(app.notice()).toContainText('4 more lines have the old spelling.')
+  await expect(app.notice()).toContainText('4 more matches for “the”.')
   await app.use(1).click()
   await app.skip(2).click()
   expect(await app.texts()).toEqual(['the one', 'the two', 'teh three', 'teh four', 'teh five'])
-  await app.button('Fix both lines').click()
+  await app.fixAll('Fix all 2 matches')
   expect(await app.texts()).toEqual(['the one', 'the two', 'teh three', 'the four', 'the five'])
-  await expect(app.notice()).toContainText('Fixed 2 lines.')
+  await expect(app.notice()).toContainText('Fixed 2 matches in 2 lines.')
 })
 
 test('undo steps back through fixes, skips, learned words and opened files', async ({ app, page }) => {
@@ -110,7 +134,7 @@ test('undo steps back through fixes, skips, learned words and opened files', asy
   expect(await app.texts()).toEqual(['the one', 'teh two'])
   await page.keyboard.press('ControlOrMeta+Z')
   await expect.poll(app.texts).toEqual(['teh one', 'teh two'])
-  expect(await app.words()).toEqual([])
+  expect(await app.names()).toEqual([])
   await app.pick(file(srt('other')))
   await expect(app.notice()).toContainText('Opened')
   await app.button('Undo').click()
@@ -151,17 +175,115 @@ test('Escape cancels, Shift Enter adds a line, and a click puts the cursor there
   expect(await app.texts()).toEqual(['hello big world\nagain'])
 })
 
-test('Forget removes a word, and it stays forgotten', async ({ app, page }) => {
+test('a deleted name stays deleted', async ({ app, page }) => {
   await app.open('teh big dgo', 'teh big dgo')
   await app.edit(0, 'the big dog')
-  await app.button(/^Your words/).click()
-  await app.button('Forget teh').click()
-  await expect(app.button('Forget dgo')).toBeFocused()
+  await app.book().click()
+  await app.button('Delete the').click()
+  await expect(app.button('Delete dog')).toBeFocused()
   await page.keyboard.press('Escape')
-  await expect(app.row(1).getByRole('button', { name: /^Use/ })).toHaveCount(1)
+  await expect(app.use(1)).toHaveCount(1)
   page.on('dialog', (d) => d.accept())
   await page.reload()
-  expect(await app.words()).toEqual(['dgo becomes dog'])
+  expect(await app.names()).toEqual(['dog < dgo'])
+})
+
+test('corrections saved by the first version move into the name book', async ({ page }) => {
+  await page.goto(HOME)
+  await expect(page.getByRole('heading', { name: 'Fix It Once' })).toBeVisible()
+  // Puts the browser back to how the first version left it.
+  await page.evaluate(async () => {
+    const wait = (r: IDBRequest | IDBTransaction) => new Promise((ok, no) => { (r as any)['onsuccess' in r ? 'onsuccess' : 'oncomplete'] = ok; r.onerror = no })
+    const old = indexedDB.open('fix-once', 1)
+    await wait(old)
+    const change = old.result.transaction('words', 'readwrite')
+    for (const [from, to] of [['wooloomooloo', 'Woolloomooloo'], ['wulamulu', 'Woolloomooloo'], ['parramatta', 'Parramatta'], ['東亰', '東京']]) change.objectStore('words').put(to, from)
+    await wait(change)
+    old.result.close()
+    const now = indexedDB.open('fix-it-once', 1)
+    await wait(now)
+    const clear = now.result.transaction(['names', 'about'], 'readwrite')
+    clear.objectStore('names').clear()
+    clear.objectStore('about').clear()
+    await wait(clear)
+    now.result.close()
+  })
+  const app = new Editor(page), all = ['Parramatta < parramatta', 'Woolloomooloo < wooloomooloo, wulamulu', '東京 < 東亰']
+  await page.reload()
+  expect(await app.names()).toEqual(all)
+  await expect(page.getByText('Back up your name book.')).toBeVisible()
+  // They move once only, and the old copy is still there.
+  await app.book().click()
+  await app.button('Delete 東京').click()
+  await page.keyboard.press('Escape')
+  await page.reload()
+  expect(await app.names()).toEqual(all.slice(0, 2))
+  expect(await page.evaluate(() => new Promise((ok) => {
+    const old = indexedDB.open('fix-once', 1)
+    old.onsuccess = () => { const all = old.result.transaction('words').objectStore('words').count(); all.onsuccess = () => ok(all.result) }
+  }))).toBe(4)
+})
+
+test('names added first are found in the subtitles, and each fix is reviewed', async ({ app, page }) => {
+  await app.addNames('Woolloomooloo\n- Parramatta\nPriyanka, Glowberry')
+  await expect(page.getByText('Added 4 names.')).toBeVisible()
+  await app.open('down to wulamulu', "Paramata's shops", 'priyanka is here', 'the glow of berries', 'PARRAMATTA STATION')
+  await expect(app.notice()).toContainText('3 matches for your name book.')
+  await app.button('Fix all 3 matches').click()
+  // Guesses are not ticked until someone has looked at them.
+  await expect(app.button('Nothing ticked')).toBeDisabled()
+  await page.getByRole('checkbox', { name: /change Paramata to Parramatta/ }).check()
+  await app.button('Fix 1 match').click()
+  expect(await app.texts()).toEqual(['down to wulamulu', "Parramatta's shops", 'priyanka is here', 'the glow of berries', 'PARRAMATTA STATION'])
+  await app.button('Undo').click()
+  expect((await app.texts())[1]).toBe("Paramata's shops")
+  await app.button('Fix all 3 matches').click()
+  await app.button('Tick all: Please check').click()
+  await page.getByRole('checkbox', { name: /priyanka/ }).uncheck()
+  await app.button('Fix 2 matches').click()
+  expect((await app.texts()).slice(0, 3)).toEqual(['down to Woolloomooloo', "Parramatta's shops", 'priyanka is here'])
+  // An approved guess is a known spelling from now on, so next time it is ticked.
+  await app.pick(file(srt('wulamulu again')))
+  await app.button('Fix 1 match').click()
+  await expect(app.dialog().getByRole('checkbox')).toBeChecked()
+})
+
+test('closing the review changes nothing', async ({ app, page }) => {
+  await app.open('teh one', 'teh two')
+  await app.edit(0, 'the one')
+  await app.button('Fix 1 match').click()
+  await page.keyboard.press('Escape')
+  expect(await app.texts()).toEqual(['the one', 'teh two'])
+  await expect(app.button('Fix 1 match')).toBeVisible()
+})
+
+test('a name can be edited in full, and it is still there after a reload', async ({ app, page }) => {
+  await app.addNames('Priyanka\nyaar')
+  await app.book().click()
+  await app.button('Edit Priyanka').click()
+  await app.type('Correct spelling', 'Priyanka S')
+  await app.type('Wrong spellings', 'Prianka S\npreeyanka')
+  await app.type('Note', 'Our host')
+  await page.getByText('Spelling in other languages').click()
+  await app.type('Hindi', 'प्रियंका')
+  await app.button('Save').click()
+  await expect(app.button('Edit Priyanka S')).toBeFocused()
+  await app.button('Edit yaar').click()
+  await app.type('Correct spelling', 'Priyanka S')
+  await expect(page.getByRole('alert').filter({ hasText: 'already in your name book' })).toBeVisible()
+  await expect(app.button('Save')).toBeDisabled()
+  await app.type('Correct spelling', 'yaar')
+  await page.getByLabel(/^Keep as is/).check()
+  await app.button('Save').click()
+  await expect(app.dialog()).toContainText('Keep as is')
+  await page.keyboard.press('Escape')
+  await page.reload()
+  await app.book().click()
+  await app.button('Edit Priyanka S').click()
+  await expect(page.getByLabel('Wrong spellings')).toHaveValue('prianka s\npreeyanka')
+  await expect(page.getByLabel('Note', { exact: true })).toHaveValue('Our host')
+  await page.getByText('Spelling in other languages').click()
+  await expect(page.getByLabel('Hindi')).toHaveValue('प्रियंका')
 })
 
 test('words in long words, accents and other scripts', async ({ app }) => {
@@ -187,20 +309,40 @@ test('exported subtitles open again unchanged', async ({ app }) => {
   expect(out).toEqual({ name: 'my talk-fixed.srt', text: source })
 })
 
-test('the word list exports and imports', async ({ app, page }) => {
-  await app.open('teh big dgo')
-  await app.edit(0, 'the big dog')
-  await app.button(/^Your words/).click()
-  const list = await app.saved('Export list')
-  await app.button('Forget teh').click()
-  await app.button('Forget dgo').click()
-  await expect(page.getByText('Nothing saved yet.')).toBeVisible()
-  await app.pick(file(list.text, list.name), 'Import list')
-  await expect(page.getByRole('dialog')).toContainText('Added 2 words.')
-  await app.pick(file('{}', 'other.json'), 'Import list')
-  await expect(page.getByRole('dialog')).toContainText("isn't a Fix It Once word list")
-  await page.keyboard.press('Escape')
-  expect(await app.words()).toEqual(['teh becomes the', 'dgo becomes dog'])
+test('VTT opens and exports exactly, and converts both ways', async ({ app, page }) => {
+  const source = 'WEBVTT\n\nNOTE by hand\n\nintro\n00:01.250 --> 00:02.907 line:0\nTom &amp; teh <b>dog</b>\n\n00:03.001 --> 00:04.000\ntwo\n'
+  await app.pick(file(source, 'my talk.vtt'))
+  expect(await app.saved('VTT')).toEqual({ name: 'my talk-fixed.vtt', text: source })
+  await expect(page.locator('[data-caption]')).toHaveText('Tom & teh dog')
+  await app.edit(0, 'Tom &amp; the <b>dog</b>')
+  expect((await app.saved('VTT')).text).toBe(source.replace('teh', 'the'))
+  const converted = await app.saved('SRT')
+  expect(converted).toEqual({ name: 'my talk-fixed.srt', text: '1\n00:00:01,250 --> 00:00:02,907\nTom & the <b>dog</b>\n\n2\n00:00:03,001 --> 00:00:04,000\ntwo\n' })
+  await app.pick(file(converted.text, 'b.srt'))
+  expect((await app.saved('VTT')).text).toBe('WEBVTT\n\n00:00:01.250 --> 00:00:02.907\nTom &amp; the <b>dog</b>\n\n00:00:03.001 --> 00:00:04.000\ntwo\n')
+})
+
+test('the name book exports and imports as JSON and CSV, and the reminder follows', async ({ app, page }) => {
+  await app.addNames('Priyanka\nGlowberry\nKumora')
+  await expect(page.getByText('Back up your name book.')).toBeVisible()
+  await app.open('teh big')
+  await app.edit(0, 'the big')
+  await app.saved()
+  await expect(app.notice()).toContainText("Your name book has changes that aren't backed up.")
+  await app.book().click()
+  const before = await app.dialog().locator('[data-name]').allTextContents()
+  const csv = await app.saved('Export CSV'), json = await app.saved('Export JSON')
+  await expect(app.button('Back up now')).toHaveCount(0)
+  expect(csv.text).toContain('the,teh')
+  for (const list of [json, csv]) {
+    for (const name of ['Priyanka', 'Glowberry', 'Kumora', 'the']) await app.button(`Delete ${name}`).click()
+    await expect(page.getByText('Nothing saved yet.')).toBeVisible()
+    await app.pick(file(list.text, list.name), 'Import')
+    await expect(app.dialog()).toContainText('Added 4 names.')
+    expect(await app.dialog().locator('[data-name]').allTextContents()).toEqual(before)
+  }
+  await app.pick(file('{}', 'other.json'), 'Import')
+  await expect(app.dialog()).toContainText('No names found in other.json')
 })
 
 test('empty and wrong files show a clear error and keep the open file', async ({ app, page }) => {
@@ -339,9 +481,9 @@ test('no file, text or word leaves the device', async ({ app, page, context }) =
     await app.use(1).click()
     await app.pick(file(readFileSync('tests/browser/clip.webm'), 'clip.webm'), 'Open file')
     await app.saved()
-    await app.button(/^Your words/).click()
-    await app.saved('Export list')
-    await app.button('Forget teh').click()
+    await app.book().click()
+    await app.saved('Export CSV')
+    await app.button('Delete the').click()
     await page.keyboard.press('Escape')
   }
   await flow()
@@ -364,11 +506,11 @@ test('the page itself refuses to send anything to another site', async ({ page }
   if (!oneFile) expect(isolated).toBe(true)
 })
 
-test('2,000 lines and 200 words stay quick', async ({ app, page }) => {
+test('2,000 lines and 200 names stay quick', async ({ app, page }) => {
   const list = JSON.stringify({ app: 'fix-once', words: Array.from({ length: 200 }, (_, i) => ({ from: `wrong${i}`, to: `Right${i}` })) })
-  await app.button(/^Your words/).click()
-  await app.pick(file(list, 'w.json'), 'Import list')
-  await expect(page.getByRole('dialog')).toContainText('Added 200 words.')
+  await app.book().click()
+  await app.pick(file(list, 'w.json'), 'Import')
+  await expect(app.dialog()).toContainText('Added 200 names.')
   await page.keyboard.press('Escape')
   const big = file(srt(...Array.from({ length: 2000 }, (_, i) => `This is line ${i} with wrong${i % 400} in it.`)))
   const times: Record<string, number> = {}
@@ -390,13 +532,14 @@ test('2,000 lines and 200 words stay quick', async ({ app, page }) => {
     times[what] = await page.evaluate(() => (window as any).took)
   }
   await app.open('placeholder')
-  await time('open', async () => { await app.pick(big); await expect(app.notice()).toContainText('1,000 lines have') })
+  await time('open', async () => { await app.pick(big); await expect(app.notice()).toContainText('1,000 matches') })
   await app.text(300).click()
   await page.keyboard.press('ControlOrMeta+A')
   await page.keyboard.insertText('This is line 300 with right300 in it.')
-  await time('save an edit', async () => { await page.keyboard.press('Enter'); await expect(app.notice()).toContainText('Saved to your words.') })
+  await time('save an edit', async () => { await page.keyboard.press('Enter'); await expect(app.notice()).toContainText('Saved to your name book.') })
   await time('use it', async () => { await app.use(0).click(); await expect(app.notice()).toContainText('Fixed.') })
-  await time('fix all', async () => { await app.button(/^Fix all/).click(); await expect(app.notice()).toContainText('Fixed ') })
+  await app.button(/^Fix all/).click()
+  await time('fix all', async () => { await app.dialog().getByRole('button', { name: /^Fix/ }).click(); await expect(app.notice()).toContainText('Fixed ') })
   await time('undo', async () => { await app.button('Undo').click(); await expect(app.notice()).toContainText('Undone.') })
   console.log('Timings (ms):', JSON.stringify(times))
   for (const [what, ms] of Object.entries(times)) expect(ms, what).toBeLessThan(1000)
@@ -406,6 +549,7 @@ for (const colorScheme of ['light', 'dark'] as const)
   test(`accessibility check, ${colorScheme}`, async ({ browser }) => {
     const page = await (await browser.newContext({ colorScheme, reducedMotion: 'reduce', bypassCSP: true })).newPage()
     await page.goto(HOME)
+    await expect(page.getByRole('heading', { name: 'Fix It Once' })).toBeVisible()
     const app = new Editor(page)
     const check = async (where: string) => {
       await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)))
@@ -420,8 +564,17 @@ for (const colorScheme of ['light', 'dark'] as const)
     await app.text(3).click()
     await check('editing')
     await page.keyboard.press('Escape')
-    await app.button(/^Your words/).click()
-    await check('words')
+    await app.button('Fix all 2 matches').click()
+    await check('review')
+    await page.keyboard.press('Escape')
+    await app.button('Export').click()
+    await check('export menu')
+    await page.keyboard.press('Escape')
+    await app.book().click()
+    await check('name book')
+    await app.button(/^Edit/).click()
+    await page.getByText('Spelling in other languages').click()
+    await check('edit a name')
     await page.close()
   })
 
@@ -444,8 +597,16 @@ for (const name of ['Pixel 7', 'iPhone 14'])
     await page.keyboard.insertText("Today we're driving to Woolloomooloo.")
     await page.locator('h1').tap() // leaving the line saves it
     await app.use(1).tap()
+    await app.button('Fix 1 match').tap()
+    await app.dialog().getByRole('button', { name: 'Fix 1 match' }).tap()
+    expect((await app.texts())[4]).toBe('Woolloomooloo has the best ones.')
     expect((await app.texts())[1]).toBe('The Woolloomooloo wharf is lovely.')
     expect(await page.evaluate(() => [visualViewport!.scale, document.documentElement.scrollWidth <= innerWidth])).toEqual([1, true])
+    for (const open of ['Export', /^Name/]) {
+      await app.button(open).tap()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      await page.keyboard.press('Escape')
+    }
     await page.context().close()
   })
 
