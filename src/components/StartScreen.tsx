@@ -9,6 +9,8 @@ interface Props {
   /** Undefined until the user has answered. */
   topic?: TopicId
   asking: boolean
+  /** True if subtitles can be made from a video here. */
+  canListen: boolean
   names: number
   remind: boolean
   mayExpire: boolean
@@ -48,7 +50,7 @@ const Question = ({ topic, error, onTopic }: Props) => (
   </section>
 )
 
-const Start = ({ topic, names, remind, mayExpire, message, error, series, onAsk, onAdd, onBackUp, onOpen, onSample }: Props) => (
+const Start = ({ canListen, topic, names, remind, mayExpire, message, error, series, onAsk, onAdd, onBackUp, onOpen, onSample }: Props) => (
   <>
     {remind && <BackupReminder className="mb-4" mayExpire={mayExpire} onBackUp={onBackUp} />}
     <div className="grid gap-4 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
@@ -61,7 +63,7 @@ const Start = ({ topic, names, remind, mayExpire, message, error, series, onAsk,
       </section>
       <section className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-muted-foreground bg-card px-6 py-10 text-center">
         <p role="alert" className="mx-auto max-w-md font-medium break-words text-destructive not-empty:mb-6">{error}</p>
-        <h2 className="text-[34px] max-sm:text-[28px]">Drop a subtitle file here</h2>
+        <h2 className="text-[34px] max-sm:text-[28px]">{canListen ? 'Drop a video or subtitle file here' : 'Drop a subtitle file here'}</h2>
         <p className="mx-auto mt-3 mb-7 max-w-md text-muted-foreground">
           Fix a name once and Fix It Once remembers it for your next video. Your files stay on this device.
         </p>
@@ -69,7 +71,7 @@ const Start = ({ topic, names, remind, mayExpire, message, error, series, onAsk,
           <Button onClick={onOpen}>{error ? 'Choose another file' : 'Choose a file'}</Button>
           <Button variant="outline" onClick={onSample}>Try a sample</Button>
         </div>
-        <p className="mt-6 text-sm text-muted-foreground">SRT or VTT subtitles. You can add the video or audio too.</p>
+        <p className="mt-6 text-sm text-muted-foreground">{canListen ? 'Make subtitles from a video or audio file, or open SRT or VTT subtitles.' : 'SRT or VTT subtitles. You can add the video or audio too.'}</p>
         <Button variant="ghost" className="mt-2 px-2 text-sm whitespace-normal underline underline-offset-4" onClick={onAsk}>
           {topic ? `Sample: ${TOPICS[topic].label}. Change` : 'Choose what you are subtitling'}
         </Button>

@@ -69,13 +69,14 @@ export function useEditor(store: NameStore, savedBooks: Books, savedBackedUp: bo
       dismiss: () => show({ ...current.current, notice: undefined }),
 
       /** Returns false if the text holds no subtitles. The open file is then left alone. */
-      open(fileName: string, source: string): boolean {
+      open(fileName: string, source: string, made = false): boolean {
         const subtitles = parseSubtitles(source), { cues } = subtitles
         if (!cues.length) return false
         const replacing = project().cues.length > 0
-        exported.current = cues
+        // Subtitles made here aren't in any file yet.
+        exported.current = made ? [] : cues
         change({ ...removeSeries(project(), SAMPLE), ...subtitles, fileName },
-          { kind: 'info', text: `Opened ${fileName}, ${count(cues.length, 'line')}.`, offer: 'all', canUndo: replacing })
+          { kind: 'info', text: made ? `Made ${count(cues.length, 'line')}. Check them before you export.` : `Opened ${fileName}, ${count(cues.length, 'line')}.`, offer: 'all', canUndo: replacing })
         return true
       },
       /** Opens one of the two sample files. The first one starts with a fresh name book of its own. */

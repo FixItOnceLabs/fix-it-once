@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CueRow } from '@/components/CueRow'
 import { ExportMenu } from '@/components/ExportMenu'
 import { Logo } from '@/components/Logo'
+import { MakeSubtitles } from '@/components/MakeSubtitles'
 import { InstallHint } from '@/components/InstallHint'
 import { NameBookDialog } from '@/components/NameBookDialog'
 import { NoticeBar } from '@/components/NoticeBar'
@@ -19,6 +20,7 @@ import type { Suggestion } from '@/core/memory'
 import { fold } from '@/core/names'
 import { TOPICS, type TopicId } from '@/core/samples'
 import { SAMPLE, type Books } from '@/core/series'
+import { mixesEnglish, spoken, type SpokenCode } from '@/core/speech'
 import { decodeText } from '@/core/srt'
 import { formatSubtitles, type Format } from '@/core/subtitles'
 import { earliestShift, shiftCues } from '@/core/timing'
@@ -26,7 +28,7 @@ import { useEditor } from '@/hooks/useEditor'
 import { useShortcuts } from '@/hooks/useShortcuts'
 import { useTheme } from '@/hooks/useTheme'
 import { flyToNames } from '@/lib/flight'
-import { cn, reducedMotion } from '@/lib/utils'
+import { cn, count, reducedMotion } from '@/lib/utils'
 import type { FileKind, Platform } from '@/platform/types'
 
 const NONE: readonly Suggestion[] = []
@@ -44,7 +46,10 @@ export function App({ platform, savedBooks, backedUp: savedBackedUp, storageBloc
   const { project, names, own, notice, recent, suggestions, blocked, backedUp, actions } =
     useEditor(platform.names, savedBooks, savedBackedUp, storageBlocked)
   const { cues, fileName, series, current } = project
-  const [media, setMedia] = useState<{ name: string; url: string }>()
+  const [media, setMedia] = useState<{ name: string; url: string; file: File }>()
+  const [making, setMaking] = useState(false)
+  /** The subtitles that were made here, and the language they were made in. */
+  const [made, setMade] = useState<{ fileName: string; code: SpokenCode }>()
   const [activeId, setActiveId] = useState(0)
   const [editing, setEditing] = useState<{ id: number; at: number }>()
   const [dragging, setDragging] = useState(false)
@@ -65,6 +70,8 @@ export function App({ platform, savedBooks, backedUp: savedBackedUp, storageBloc
   const startFile = useCallback(() => {
     setEditing(undefined)
     setShift(undefined)
+    setMaking(false)
+    setMade(undefined)
     setActiveId(0)
     setOpenedFiles((n) => n + 1)
   }, [])
@@ -80,7 +87,7 @@ export function App({ platform, savedBooks, backedUp: savedBackedUp, storageBloc
       if (/^(video|audio)\//.test(file.type) || MEDIA.test(file.name)) {
         setMedia((old) => {
           if (old) URL.revokeObjectURL(old.url)
-          return { name: file.name, url: URL.createObjectURL(file) }
+          return { name: file.name, url: URL.createObjectURL(file), file }
         })
         actions.dismiss()
         continue
@@ -93,6 +100,13 @@ export function App({ platform, savedBooks, backedUp: savedBackedUp, storageBloc
       } else if (!openText(file.name, text)) actions.say('error', `No subtitles found in ${file.name}. Check that it is an SRT or VTT file.`)
     }
   }, [actions, openText])
+
+  const takeMade = (srt: string, code: SpokenCode) => {
+    const name = `${media?.name.replace(/\.[^.]+$/, '') ?? 'subtitles'}.srt`
+    if (!actions.open(name, srt, true)) return
+    startFile()
+    setMade({ fileName: name, code })
+  }
 
   const open = useCallback(async (kind: FileKind) => {
     const file = await platform.files.open(kind)
@@ -145,6 +159,8 @@ export function App({ platform, savedBooks, backedUp: savedBackedUp, storageBloc
     const moved = shift ? shiftCues(cues, Math.max(earliest, shift.ms), shift.fromId) : cues
     return moved === cues ? cues : moved.map((cue, i) => (cue === cues[i] ? cue : { ...cue, text: cues[i]!.text }))
   }, [cues, earliest, shift])
+  // Where English words were mixed in, some may be missing, and only a person can tell.
+  const mixed = useMemo(() => (made && made.fileName === fileName && spoken(made.code).otherScript ? cues.filter((cue) => mixesEnglish(cue.text)).map((cue) => cue.id) : []), [cues, fileName, made])
   const openShift = () => { setEditing(undefined); actions.dismiss(); setShift({ ms: 0 }) }
   const applyShift = () => { if (shift) actions.shift(shift.ms, shift.fromId); setShift(undefined) }
 
@@ -206,6 +222,11 @@ export function App({ platform, savedBooks, backedUp: savedBackedUp, storageBloc
     requestAnimationFrame(() => document.getElementById('undo')?.focus())
   }
 
+  const nextMixed = () => {
+    const next = mixed.find((id) => cues.findIndex((cue) => cue.id === id) > activeIndex) ?? mixed[0]
+    if (next !== undefined) { select(next); focusText(next) }
+  }
+
   const hasSuggestion = useCallback((id: number) => suggestions.has(id), [suggestions])
   const followLine = useCallback((id: number) => {
     setActiveId(id)
@@ -249,7 +270,7 @@ export function App({ platform, savedBooks, backedUp: savedBackedUp, storageBloc
       {cues.length > 0 && <ExportMenu format={project.format} onExport={(as) => void exportAs(as)} />}
     </header>
   )
-  const picker = <SeriesPicker className="flex-1 sm:max-w-72" series={[...series.keys()]} current={current} onChoose={actions.openSeries} />
+  const picker = <SeriesPicker className="min-w-52 flex-1 sm:max-w-72" series={[...series.keys()]} current={current} onChoose={actions.openSeries} />
   // The sample's own file names say which one is open.
   const sampleTopic = current === SAMPLE ? (Object.keys(TOPICS) as TopicId[]).find((id) => TOPICS[id].files.some(([name]) => name === fileName)) : undefined
   const samplePart = sampleTopic && TOPICS[sampleTopic].files[1]?.[0] === fileName ? 1 : 0
@@ -270,17 +291,27 @@ export function App({ platform, savedBooks, backedUp: savedBackedUp, storageBloc
             <div className="flex min-h-0 flex-1 flex-col max-lg:scroll-pt-20 max-lg:overflow-y-auto">
               {header}
               {storageWarning}
-              {cues.length > 0 && (
-                <div className="flex items-center gap-2 px-3 pb-2 lg:px-8">
+              {cues.length > 0 && !making && (
+                <div className="flex flex-wrap items-center gap-2 px-3 pb-2 lg:px-8">
                   {picker}
                   <Button variant="outline" aria-expanded={shift !== undefined} onClick={() => (shift ? setShift(undefined) : openShift())}>Shift timings</Button>
+                  {media && platform.speech && <Button variant="outline" onClick={() => { setShift(undefined); setEditing(undefined); actions.dismiss(); setMaking(true) }}>Make subtitles</Button>}
                 </div>
               )}
               {sampleTopic && !shift && <SampleGuide topic={sampleTopic} part={samplePart} fixed={own?.get(TOPICS[sampleTopic].right)?.wrong.includes(fold(TOPICS[sampleTopic].wrong)) ?? false}
                 onNext={() => openSample(sampleTopic, 1)} onOpen={() => void open('any')} />}
               {shift && active && <TimingPanel shift={shift} selected={active} fromStart={cues.find((cue) => cue.id === shift.fromId)?.start} earliest={earliest}
                 onChange={setShift} onApply={applyShift} onClose={() => setShift(undefined)} />}
-              {cues.length ? (
+              {mixed.length > 0 && !making && (
+                <div className="mx-3 mb-2 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border bg-card px-4 py-2 lg:mx-8">
+                  <p className="min-w-48 flex-1 text-sm">{count(mixed.length, 'line has', 'lines have')} English words in {mixed.length === 1 ? 'it' : 'them'}. Some may be missing, so listen to {mixed.length === 1 ? 'it' : 'these'} again.</p>
+                  <Button variant="outline" onClick={nextMixed}>Next one</Button>
+                </div>
+              )}
+              {media && platform.speech && (making || !cues.length) ? (
+                <MakeSubtitles key={media.url} platform={platform} speech={platform.speech} file={media.file} books={project} replaces={cues.length}
+                  onMade={takeMade} onOpen={() => void open('subtitles')} onClose={cues.length ? () => setMaking(false) : undefined} />
+              ) : cues.length ? (
                 <ol aria-label="Subtitles" className="px-2 pt-2 max-lg:pb-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:px-5 lg:pb-36">
                   {shown.map((cue, i) => (
                     <CueRow key={cue.id} cue={cue} suggestions={suggestions.get(cue.id) ?? NONE} order={order.get(cue.id) ?? 0}
@@ -304,7 +335,7 @@ export function App({ platform, savedBooks, backedUp: savedBackedUp, storageBloc
         <>
           {header}
           {storageWarning}
-          <StartScreen topic={topic} asking={asking} onAsk={() => setAsking(true)}
+          <StartScreen canListen={platform.speech !== undefined} topic={topic} asking={asking} onAsk={() => setAsking(true)}
             onTopic={(chosen) => { setAsking(false); setTopic(chosen); platform.topic.save(chosen) }}
             series={picker} install={<InstallHint install={platform.install} hasNames={saved > 0} />}
             names={names.size} remind={remind} mayExpire={platform.names.mayExpire} message={notice?.aboutNames && notice.kind === 'info' ? notice.text : undefined}

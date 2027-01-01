@@ -65,7 +65,7 @@ export const CueRow = memo(function CueRow(props: Props) {
         <CueInput {...props} when={when} at={editingAt} />
       )}
       {suggestions.length > 0 && (
-        <div className={cn('flex flex-wrap gap-1.5 max-sm:col-start-3 max-sm:px-3 max-sm:pb-2', order < ANIMATED_LINES && 'appear')}
+        <div className={cn('flex flex-wrap gap-1.5 max-sm:col-start-3 max-sm:px-3 max-sm:pb-2', suggestions.length > 1 && 'col-start-3 col-end-[-1] px-3 pb-2', order < ANIMATED_LINES && 'appear')}
           style={{ '--wait': `${Math.min(order, 6) * 0.08}s` } as CSSProperties}>
           {suggestions.map((s) => {
             const found = s.hits[0]!.found
