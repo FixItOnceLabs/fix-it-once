@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { build } from 'vite'
 
 const out = mkdtempSync(join(tmpdir(), 'fix-it-once-'))
-await build({ logLevel: 'warn', build: { outDir: out, emptyOutDir: true, assetsInlineLimit: 100_000_000 } })
+await build({ mode: 'one-file', logLevel: 'warn', build: { outDir: out, emptyOutDir: true, assetsInlineLimit: 100_000_000 } })
 const read = (...path) => readFileSync(join(out, ...path), 'utf8')
 const asset = (end) => {
   const found = readdirSync(join(out, 'assets')).filter((f) => f.endsWith(end))
@@ -26,6 +26,8 @@ swap(/<meta charset="utf-8" \/>/, `<meta charset="utf-8" />\n    <meta http-equi
 swap(/\s*<script type="module"[^>]*><\/script>/, '')
 swap(/<link rel="stylesheet"[^>]*>/, `<style>${asset('.css')}</style>`)
 swap(/href="\.\/icon\.svg"/, `href="data:image/svg+xml,${encodeURIComponent(read('icon.svg'))}"`)
+swap(/\s*<link rel="apple-touch-icon"[^>]*>/, '')
+swap(/\s*<link rel="manifest"[^>]*>/, '')
 swap(/<script src="\.\/check\.js"><\/script>/, `<script>${script(read('check.js'))}</script>
     <script type="module">${script(asset('.js'))}</script>
     <script type="text/plain" id="licences">\n${script(readFileSync('LICENSE', 'utf8'))}\n${script(read('THIRD-PARTY-NOTICES.txt'))}</script>`)
