@@ -1,12 +1,14 @@
 import { describe, expect, it, test } from 'vitest'
 import { formatCsv, formatJson, parseCsv, parseJson, parsePasted } from '@/core/bookfile'
 import { cueAt, editCue, emptyProject, findMatches, skipName, useMatches, useName, type Project } from '@/core/editor'
+import { mix, RATE, Resampler } from '@/core/audio'
 import { findHits, replaceAll } from '@/core/matching'
 import { findCorrections, findSuggestions } from '@/core/memory'
 import { fromPairs, makeName, mergeNames, remember, removeName, saveName, type NameBook } from '@/core/names'
 import { decodeText, formatSrt, parseSrt } from '@/core/srt'
 import { isTopic, sampleSrt, starterNames, TOPICS, type TopicId } from '@/core/samples'
 import { addLists, namesInUse, openSeries, ownNames, putBack, removeSeries, SAMPLE, type Books } from '@/core/series'
+import { HINTS, hintsFor, isSpoken, mixesEnglish, SPOKEN, toLines, toSrt, type Word } from '@/core/speech'
 import { formatSubtitles, parseSubtitles } from '@/core/subtitles'
 import { earliestShift, shiftCues } from '@/core/timing'
 
@@ -424,4 +426,107 @@ it('a name of two words that is already right is not a near miss with the word b
   const suggest = (text: string) => findSuggestions(named('Velmora Balm'), { text, skipped: [] }).map((s) => s.from)
   expect(suggest('Our first product is the Velmora Balm.')).toEqual([])
   expect(suggest('Try the Velmorra Balm.')).toHaveLength(1)
+})
+
+describe('sound', () => {
+  const tone = (hz: number, rate: number, seconds = 0.5) => Float32Array.from({ length: rate * seconds }, (_, i) => Math.sin((2 * Math.PI * hz * i) / rate))
+  const loudness = (x: Float32Array) => Math.sqrt(x.reduce((sum, v) => sum + v * v, 0) / x.length)
+  const convert = (sound: Float32Array, from: number, pieces: number) => {
+    const resampler = new Resampler(from), out: number[] = []
+    for (let i = 0; i < sound.length; i += pieces) out.push(...resampler.push(sound.slice(i, i + pieces)))
+    return Float32Array.from([...out, ...resampler.push(new Float32Array(0), true)])
+  }
+
+  it.each([48_000, 44_100, 22_050, 8_000])('changes %i samples a second to 16,000 without moving or changing the sound', (from) => {
+    const out = convert(tone(440, from), from, 1000), wanted = tone(440, RATE)
+    expect(Math.abs(out.length - RATE / 2)).toBeLessThanOrEqual(1)
+    for (let i = 200; i < RATE / 2 - 200; i++) expect(Math.abs(out[i]! - wanted[i]!)).toBeLessThan(0.01)
+  })
+  it('gives the same result whatever the size of the pieces', () => {
+    const sound = tone(1000, 44_100), whole = convert(sound, 44_100, sound.length), bits = convert(sound, 44_100, 37)
+    expect(bits.length).toBe(whole.length)
+    expect(Math.max(...bits.map((v, i) => Math.abs(v - whole[i]!)))).toBeLessThan(1e-4)
+  })
+  it('removes what is too high to keep, and leaves the right rate alone', () => {
+    expect(loudness(convert(tone(12_000, 48_000), 48_000, 1000).slice(200, -200))).toBeLessThan(0.01)
+    const sound = tone(440, RATE)
+    expect(new Resampler(RATE).push(sound)).toBe(sound)
+  })
+  it('mixes channels', () => expect([...mix(Float32Array.of(1, 0, 0, 1), 2)]).toEqual([0.5, 0.5]))
+})
+
+describe('words to subtitles', () => {
+  /** Each word takes 0.3 seconds. A number is a pause in seconds. */
+  const say = (...parts: (string | number)[]): Word[] => {
+    let at = 0
+    return parts.flatMap((part) => {
+      if (typeof part === 'number') { at += part; return [] }
+      return part.split(' ').map((text) => ({ text, start: at, end: (at += 0.3) }))
+    })
+  }
+  const texts = (words: Word[]) => toLines(words, 'en').map((l) => l.text)
+
+  it('starts a new one at the end of a sentence and after a silence', () => {
+    expect(texts(say('We went to the market this morning.', 0.3, 'It was closed for the whole day', 2, 'so we left again after an hour')))
+      .toEqual(['We went to the market this morning.', 'It was closed for the whole day', 'so we left again after an hour'])
+  })
+  it('does not stop at Mr. or Dr., and joins very short sentences', () => {
+    expect(texts(say('Mr. Abbott met Dr. Lakshmi here.'))).toEqual(['Mr. Abbott met Dr. Lakshmi here.'])
+    expect(texts(say('Yes.', 0.2, 'Of course.', 0.2, 'Thank you.'))).toEqual(['Yes. Of course. Thank you.'])
+  })
+  it('keeps every word once and in order, in at most two lines of 42, for at most 6 seconds', () => {
+    const talk = say(...Array.from({ length: 40 }, (_, i) => `word${i} and then, something longer ${i % 7 ? 'goes' : 'ends.'}`))
+    const lines = toLines(talk, 'en')
+    expect(lines.map((l) => l.text).join(' ').replace(/\n/g, ' ')).toBe(talk.map((w) => w.text).join(' '))
+    for (const [i, { text, start, end }] of lines.entries()) {
+      expect(text.split('\n').length).toBeLessThanOrEqual(2)
+      for (const part of text.split('\n')) expect(part.length).toBeLessThanOrEqual(44)
+      expect(end).toBeGreaterThan(start)
+      expect(end - start).toBeLessThanOrEqual(6.6)
+      if (lines[i + 1]) expect(end).toBeLessThanOrEqual(lines[i + 1]!.start + 1e-9)
+    }
+  })
+  it('stays long enough to read, unless the next one starts', () => {
+    const [only] = toLines([{ text: 'Extraordinarily complicated', start: 1, end: 1.2 }], 'en')
+    expect(only!.end - only!.start).toBeCloseTo(27 / 17, 2)
+    const [first] = toLines([{ text: 'Stop.', start: 1, end: 1.1 }, { text: 'Everybody listen to what comes next', start: 1.9, end: 3 }], 'en')
+    expect(first!.end).toBeLessThan(1.9)
+  })
+  it('writes Chinese without spaces and breaks it sooner', () => {
+    const words = [...'因为木材非常昂贵，所以他们从很远的地方运来大量的石头和泥土。'].map((text, i) => ({ text, start: i * 0.15, end: i * 0.15 + 0.15, join: i > 0 }))
+    const lines = toLines(words, 'zh-Hans')
+    expect(lines.map((l) => l.text).join('').replace(/\n/g, '')).toBe(words.map((w) => w.text).join(''))
+    for (const part of lines.flatMap((l) => l.text.split('\n'))) { expect(part.length).toBeLessThanOrEqual(18); expect(part).not.toMatch(/^[，。]/) }
+  })
+  it('makes an SRT file this app opens, also past an hour', () => {
+    const { cues } = parseSubtitles(toSrt([{ start: 0.5, end: 1.9996, text: 'One\ntwo' }, { start: 3725.25, end: 3727, text: 'Three' }]))
+    expect(cues.map((c) => [c.start, c.end, c.text])).toEqual([[0.5, 2, 'One\ntwo'], [3725.25, 3727, 'Three']])
+  })
+  it('makes nothing from nothing', () => expect(toLines([], 'en')).toEqual([]))
+})
+
+describe('names to listen for', () => {
+  const books = (main: NameBook, own?: NameBook): Books => ({ names: main, series: new Map(own ? [['Show', own]] : []), current: own ? 'Show' : '' })
+
+  it('leaves out single everyday words, but keeps them inside a name', () => {
+    expect(hintsFor(books(named('Parramatta', 'about', 'Market', 'Black Market', '2024', 'Woolloomooloo')), 'en')).toEqual(['Parramatta', 'Black Market', 'Woolloomooloo'])
+  })
+  it('puts the series first, then the names that go wrong most, and stops at 32', () => {
+    const many = named(...Array.from({ length: 50 }, (_, i) => `Zorbland ${i}`))
+    const main = new Map([...many, ['Lakshmi', makeName('Lakshmi', { wrong: ['lakshmy', 'laxmi'] })]])
+    const hints = hintsFor(books(main, named('Velloria')), 'en')
+    expect(hints).toHaveLength(32)
+    expect(hints.slice(0, 2)).toEqual(['Velloria', 'Lakshmi'])
+  })
+  it('uses the spelling for the spoken language if there is one', () => {
+    const main: NameBook = new Map([['Lakshmi', makeName('Lakshmi', { other: { hi: 'लक्ष्मी' } })], ['Priyanka', makeName('Priyanka')]])
+    expect(hintsFor(books(main), 'hi')).toEqual(['लक्ष्मी', 'Priyanka'])
+    expect(hintsFor(books(main), 'te')).toEqual(['Lakshmi', 'Priyanka'])
+  })
+  it('never listens harder than was found safe on real recordings', () => expect(Math.max(...Object.values(HINTS))).toBeLessThanOrEqual(2))
+  it('knows its languages, and lines that mix in English', () => {
+    expect(isSpoken('hi') && !isSpoken('toString') && !isSpoken(null)).toBe(true)
+    expect(Object.values(SPOKEN).every((s) => /^[0-9a-f]{64}$/.test(s.sha256))).toBe(true)
+    expect([mixesEnglish('आम तौर पर satellite फ़ोन'), mixesEnglish('108 थाली परोसी गई.')]).toEqual([true, false])
+  })
 })
