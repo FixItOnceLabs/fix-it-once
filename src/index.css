@@ -1,0 +1,82 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/geist';
+@import '@fontsource-variable/geist-mono';
+@import '@fontsource-variable/bricolage-grotesque';
+
+@theme inline {
+  --font-sans: 'Geist Variable', 'Noto Sans', 'Noto Sans Devanagari', 'Noto Sans Telugu', 'Noto Sans SC', system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', Consolas, monospace;
+  --font-heading: 'Bricolage Grotesque Variable', system-ui, sans-serif;
+  --color-background: var(--background);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
+  --color-highlight: #ffe03a;
+  --color-stage: #0c1116;
+  --color-stage-foreground: #f1f4f6;
+}
+
+:root {
+  color-scheme: light;
+  --background: #f6f7f8;
+  --card: #ffffff;
+  --foreground: #0c1116;
+  --muted-foreground: #56616b;
+  --border: #dce1e5;
+  --primary: #0c1116;
+  --primary-foreground: #ffffff;
+  --ring: #2347f5;
+  --destructive: #b3261e;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --background: #15191e;
+  --card: #20262d;
+  --foreground: #f1f4f6;
+  --muted-foreground: #a4aeb7;
+  --border: #323a42;
+  --primary: #f1f4f6;
+  --primary-foreground: #0c1116;
+  --ring: #8ea4ff;
+  --destructive: #ff9c94;
+}
+
+@layer base {
+  * { border-color: var(--border); }
+  body { background: var(--background); color: var(--foreground); }
+  h1, h2 { font-family: var(--font-heading); font-weight: 800; letter-spacing: -0.025em; line-height: 1.1; }
+  :focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
+  button { cursor: pointer; }
+}
+
+/* Yellow marks learned words. The stroke is a background so it can be drawn from left to right. */
+.mark {
+  color: #0c1116;
+  border-radius: 3px;
+  padding: 0 0.2em;
+  background: linear-gradient(#ffe03a, #ffe03a) 0 0 / 100% 100% no-repeat;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.mark-sweep { animation: sweep 0.5s var(--wait, 0s) cubic-bezier(0.3, 0, 0.1, 1) both; }
+@keyframes sweep { from { background-size: 0 100%; } }
+
+/* The old spelling folds away when the saved one is used. */
+.fold { display: inline-block; max-width: 0; overflow: hidden; white-space: nowrap; vertical-align: bottom; animation: fold 0.35s ease-in; }
+@keyframes fold { from { max-width: 12em; opacity: 1; } to { max-width: 0; opacity: 0; } }
+.fixed-word { font-weight: 600; box-shadow: inset 0 -3px 0 #ffe03a; }
+
+.appear { animation: appear 0.35s var(--wait, 0s) cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes appear { from { opacity: 0; transform: translateY(8px); } }
+
+/* Lines out of view are not drawn, which keeps long files quick. */
+.cue { content-visibility: auto; contain-intrinsic-size: auto 72px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

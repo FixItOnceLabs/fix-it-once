@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="description" content="A subtitle editor that learns your words. Your files stay on your device." />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <title>Fix It Once</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <p id="unsupported" hidden style="max-width: 34em; margin: 15vh auto; padding: 0 1em; font: 18px/1.5 sans-serif">
+      <strong>This browser is too old to run Fix It Once.</strong><br />
+      Please use a recent version of Chrome, Edge, Firefox or Safari. Nothing has been opened or sent.
+    </p>
+    <noscript><p style="margin: 15vh 1em; font: 18px/1.5 sans-serif">Fix It Once needs JavaScript. Please turn it on and reload the page.</p></noscript>
+    <script src="./check.js"></script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
