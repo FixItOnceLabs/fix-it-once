@@ -15,6 +15,9 @@
 - A timing shift stops before zero, and before the line in front of it. Times keep the way they were written.
 - Safari deletes what a site saved after about 7 days of use without a visit to it, unless the site is on the Home Screen. So there the backup reminder comes sooner. An app on the Home Screen of an iPhone has its own storage: back up in Safari and import the file in the app.
 - In text without spaces, such as Chinese or Thai, a saved word can also match inside a longer word.
+- Speech-to-text is only in the hosted version, because the one-file version may not connect to anything. Nothing is saved until you export.
+- The name hints are the 32 most useful names: the open series first, then those misspelled most often. Names that are one everyday word, or under four letters, are left out. Strong is 2, because 3 and more wrote names nobody said on real recordings.
+- If the browser removes the saved language pack, the app asks to download it again.
 - It needs a recent browser: about Chrome or Edge 111, Firefox 128 or Safari 16.4, or later. Older ones show a message.
 
 ## Run it
@@ -35,6 +38,7 @@ npm run dev
 ```
 npm test                          # core logic, no browser
 npx playwright install chromium   # once
+npm run test:pack                 # once, 33 MB: the English language pack
 npm run build
 npm run test:browser
 ```
@@ -49,7 +53,7 @@ $env:BROWSER = "msedge"; npm run test:browser
 
 ## Put it online for free
 
-Later stages need two cross-origin isolation headers. `public/_headers` sets them, along with a rule that stops the page from sending anything to other sites. Cloudflare Pages and Netlify both read that file on their free plans. GitHub Pages can't set headers, so don't use it.
+Speech-to-text is several times faster with two cross-origin isolation headers. `public/_headers` sets them, along with a rule that only lets the page connect to itself and to Hugging Face, for the language packs. Cloudflare Pages and Netlify both read that file on their free plans. GitHub Pages can't set headers, so don't use it.
 
 1. Run `npm run build`.
 2. Upload the `dist` folder:
@@ -73,8 +77,8 @@ The phone needs an `https` address, so a file copied to it can't be installed.
 
 | Folder | What is in it |
 |---|---|
-| `src/core` | SRT and VTT files, timing shifts, the name book, series, samples, matching, near misses, learning and editing. Plain TypeScript with no React or browser code. |
-| `src/platform` | What the app needs from the system: saving the name book, opening and saving files, small remembered choices, installing. `types.ts` has the interfaces and `browser.ts` the web version. |
+| `src/core` | SRT and VTT files, timing shifts, the name book, series, samples, matching, near misses, learning and editing. For speech: changing the sample rate, choosing the hints, and turning words into subtitles. Plain TypeScript with no React or browser code. |
+| `src/platform` | What the app needs from the system: saving the name book, opening and saving files, small remembered choices, installing, speech-to-text. `types.ts` has the interfaces, `browser.ts` the web version and `speech/` its worker. |
 | `src/hooks`, `src/components`, `src/App.tsx` | The React screens. |
 
 ### Moving to a desktop app with Tauri
@@ -85,8 +89,15 @@ The core and the screens can stay as they are. You would:
 2. Write `src/platform/tauri.ts` with the same interfaces, using Tauri's file dialogs and a file or its store for the name book. Choose it in `src/platform/index.ts`.
 3. Set the rules from `public/_headers` in Tauri's own configuration, because that file is only read by web hosts.
 
-Interfaces for model downloads and workers will be added with the stages that need them.
+The `Speech` interface can stay on the web worker, or call TinyASR's Rust library directly.
+
+### Speech-to-text
+
+- `public/tinyasr` holds TinyASR's own WebAssembly files from commit `388ffb2` (1 January 2027, Apache 2.0). The project has no version tags. `download.ts` and `core/speech.ts` list the SHA-256 of every file, and a file that doesn't match is refused.
+- The language packs come from one fixed version of `TelegramMessenger/TinyASR` on Hugging Face, and are kept in the browser's cache `tinyasr-packs`.
+- To update: replace the files, then the commit, the Hugging Face version and the SHA-256 values.
+- `speech/index.ts` starts a new worker for each job and ends it afterwards, so cancelling or a crash leaves nothing behind. `sound.ts` reads the file bit by bit with Mediabunny, `engine.ts` talks to TinyASR, and `helper.ts` is one of up to three extra threads.
 
 ## Licences
 
-The app is MIT, see `LICENSE`. Licences of the software and fonts it includes are in `public/THIRD-PARTY-NOTICES.txt`. Run `npm run notices` after changing dependencies.
+The app is MIT, see `LICENSE`. TinyASR and its language packs are Apache 2.0, and Mediabunny is MPL 2.0. Licences of the software and fonts it includes are in `public/THIRD-PARTY-NOTICES.txt`. Run `npm run notices` after changing dependencies.
