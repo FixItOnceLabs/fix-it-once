@@ -29,6 +29,7 @@ const [command, args, capabilities] = {
   webkitgtk: ['WebKitWebDriver', [`--port=${PORT}`], { 'webkitgtk:browserOptions': { binary: process.env.MINIBROWSER, args: ['--automation'] } }],
 }[kind]
 const driver = spawn(command, args.map(String), { stdio: 'inherit' })
+driver.on('exit', (code, signal) => console.log(`The driver ended: ${code ?? signal}`))
 let session = ''
 async function wd(method, path, body) {
   const answer = await fetch(`http://localhost:${PORT}${session && `/session/${session}`}${path}`, { method, ...(method === 'POST' && { body: JSON.stringify(body ?? {}), headers: { 'Content-Type': 'application/json' } }) })
@@ -40,7 +41,7 @@ const js = (code, ...values) => wd('POST', '/execute/sync', { script: code, args
 const until = async (what, test, ms = 15_000) => {
   let last
   for (const end = Date.now() + ms; Date.now() < end; await sleep(200)) {
-    try { last = await test(); if (last) return last } catch (e) { last = e.message }
+    try { last = await test(); if (last) return last } catch (e) { last = `${e.message} ${e.cause ?? ''}` }
   }
   throw new Error(`Timed out: ${what}. Last: ${JSON.stringify(last)}. On screen: ${await js('return document.body.innerText.slice(0, 600)').catch(() => '')}`)
 }
@@ -88,7 +89,7 @@ const make = async () => {
 const fresh = async () => { await js('window.onbeforeunload = null'); await open() }
 
 try {
-  await until('the driver', async () => (await fetch(`http://localhost:${PORT}/status`)).ok, 30_000)
+  await until('the driver', async () => (await fetch(`http://localhost:${PORT}/status`)).ok, 240_000)
   const made = await until('a browser', () => wd('POST', '/session', { capabilities: { alwaysMatch: capabilities } }), 240_000)
   session = made.sessionId
   console.log(`${made.capabilities.browserName} ${made.capabilities.browserVersion} on ${made.capabilities.platformName} ${made.capabilities['safari:platformVersion'] ?? ''}`)
