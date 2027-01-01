@@ -139,17 +139,22 @@ function findNear(text: string, look: Lookup) {
   // Tags become the same length of something that is neither a word nor a space.
   const words = [...text.replace(TAG, (tag) => '|'.repeat(tag.length)).matchAll(WORD)]
   const folded = words.map((w) => w[0].normalize('NFC').toLowerCase()), bare = folded.map((w) => w.replace(OWNER, ''))
+  const phrase = (i: number, count: number) => [...folded.slice(i, i + count - 1), bare[i + count - 1]!].join(' ')
+  // Words of a name that is already there, such as "Velmora Balm" in "the Velmora Balm", are not a near miss.
+  const there = words.map(() => false)
+  for (let i = 0; i < words.length; i++)
+    for (let count = 1; count <= look.maxWords && i + count <= words.length; count++)
+      if (look.known.has(phrase(i, count))) there.fill(true, i, i + count)
   for (let i = 0; i < words.length; i++) {
     for (let count = 1; count <= look.maxWords + 1 && i + count <= words.length; count++) {
       if (count > 1) {
         const before = words[i + count - 2]!
         if (/\S/.test(text.slice(before.index + before[0].length, words[i + count - 1]!.index))) break
       }
-      const from = [...folded.slice(i, i + count - 1), bare[i + count - 1]!].join(' ')
-      if (look.known.has(from)) continue
-      const match = nearest(from, count, look)
-      // "in Parramatta a" is not a near miss: the name is already there.
-      if (match && !(count > 1 && from.split(' ').some((w) => look.known.has(w)))) {
+      if (there[i + count - 1]) break
+      if (there[i]) continue
+      const from = phrase(i, count), match = nearest(from, count, look)
+      if (match) {
         // The place is known, so there is no need to search the line for it again.
         const at = words[i]!.index, last = words[i + count - 1]!
         const found = text.slice(at, last.index + last[0].replace(OWNER, '').length)
