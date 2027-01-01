@@ -2,9 +2,22 @@
 
 **Fix it once, not every video.**
 
-A subtitle editor that learns your words. Correct a name or place once, and it is suggested the next time.
+Auto-generated subtitles get the same names wrong in every video. Fix It Once is a subtitle editor that learns your words. Correct a name or place once, and it is suggested the next time.
+
+No account, no upload, no subscription. Just open your subtitles and fix them.
 
 > **Early prototype.** Expect bugs.
+
+## Who it's for
+
+- **Video creators:** stop retyping your own name, your guests and your brand in every episode.
+- **Teachers and trainers:** get course terms, student names and subject words right across a whole series.
+- **Podcasters and interviewers:** fix a guest's name once, then correct every matching line together.
+- **Community and local groups:** keep place names, family names and words from other languages spelled properly.
+- **Small teams:** export your word list and share it, so everyone's subtitles use the same spelling.
+- **Anyone with private recordings:** your files stay on your device while you work.
+
+You need an SRT subtitle file to start. Making subtitles from a video is [planned](#planned).
 
 ## What works today
 
