@@ -21,6 +21,7 @@ async function matches(bytes: Uint8Array<ArrayBuffer>, sha256: string) {
 async function fetchBytes(url: string, size: number | undefined, onProgress?: (loaded: number) => void) {
   const parts: Uint8Array<ArrayBuffer>[] = []
   let loaded = 0
+  onProgress?.(0)
   try {
     const answer = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer' })
     if (!answer.ok || !answer.body) throw new Error(String(answer.status))

@@ -21,7 +21,7 @@ interface Exports {
   tinylid_detect(model: number, sound: number, samples: number, candidates: number, out: number, outSize: number, sure: number): number
 }
 
-const MOST_THREADS = 4, STACK = 1 << 20
+const STACK = 1 << 20
 /** Hints do nothing with a narrower search. */
 const BEAM = 4
 const now = () => performance.now() / 1000
@@ -30,24 +30,23 @@ const now = () => performance.now() / 1000
 export class Engine {
   private constructor(private readonly ex: Exports, private readonly memory: WebAssembly.Memory, private readonly threads: number) {}
 
-  static async start(base: string): Promise<Engine> {
+  static async start(base: string, helpers: readonly MessagePort[]): Promise<Engine> {
     const pick = async (kind: 'tinyasr' | 'tinyasr-mt') => {
       const fast = await getEngineFile(base, `${kind}-relaxed.wasm`)
       return WebAssembly.compile(WebAssembly.validate(fast) ? fast : await getEngineFile(base, `${kind}.wasm`))
     }
-    const threads = Math.min(MOST_THREADS, navigator.hardwareConcurrency || 1)
-    if (self.crossOriginIsolated && threads > 1) {
-      const engine = await Engine.startThreads(await pick('tinyasr-mt'), threads).catch(() => undefined)
+    if (helpers.length) {
+      const engine = await Engine.startThreads(await pick('tinyasr-mt'), helpers).catch(() => undefined)
       if (engine) return engine
     }
     const ex = (await WebAssembly.instantiate(await pick('tinyasr'), { env: { now } })).exports as unknown as Exports
     return new Engine(ex, ex.memory!, 1)
   }
 
-  private static async startThreads(mod: WebAssembly.Module, threads: number) {
+  private static async startThreads(mod: WebAssembly.Module, helpers: readonly MessagePort[]) {
     const memory = new WebAssembly.Memory({ initial: 1024, maximum: 16384, shared: true })
     // Step number, parts in it, next part, helpers done, task, context.
-    const control = new Int32Array(new SharedArrayBuffer(64)), helpers: Worker[] = []
+    const control = new Int32Array(new SharedArrayBuffer(64))
     const parallel_for = (n: number, task: number, context: number) => {
       control[1] = n; control[4] = task; control[5] = context
       Atomics.store(control, 2, 0); Atomics.store(control, 3, 0)
@@ -57,20 +56,12 @@ export class Engine {
       for (let k = 0, done; (done = Atomics.load(control, 3)) < helpers.length; k++) if (k > 2000) Atomics.wait(control, 3, done, 1)
     }
     const ex = (await WebAssembly.instantiate(mod, { env: { memory, now, parallel_for } })).exports as unknown as Exports
-    try {
-      await Promise.all(Array.from({ length: threads - 1 }, () => new Promise((resolve, reject) => {
-        const helper = new Worker(new URL('./helper.ts', import.meta.url), { type: 'module' })
-        helpers.push(helper)
-        helper.onmessage = resolve
-        helper.onerror = reject
-        setTimeout(reject, 10_000)
-        helper.postMessage({ mod, memory, control, top: ex.tinyasr_alloc(STACK) + STACK, tls: ex.tinyasr_alloc(ex.__tls_size!.value) } satisfies HelperStart)
-      })))
-    } catch (e) {
-      for (const helper of helpers) helper.terminate()
-      throw e
-    }
-    return new Engine(ex, memory, threads)
+    await Promise.all(helpers.map((helper) => new Promise((resolve, reject) => {
+      helper.onmessage = resolve
+      setTimeout(reject, 10_000)
+      helper.postMessage({ mod, memory, control, top: ex.tinyasr_alloc(STACK) + STACK, tls: ex.tinyasr_alloc(ex.__tls_size!.value) } satisfies HelperStart)
+    })))
+    return new Engine(ex, memory, helpers.length + 1)
   }
 
   private put(bytes: Uint8Array) {

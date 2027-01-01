@@ -11,16 +11,16 @@ const progress = (now: Progress) => answer({ type: 'progress', progress: now })
 /** A minute and a half usually holds the 30 seconds of speech that are listened to, also after an intro with music. */
 const DETECT_FROM = 90
 
-async function transcribe({ base, code, hints, strength }: Job, sound: Sound) {
+async function transcribe({ base, code, hints, strength, helpers }: Job, sound: Sound) {
   const total = spoken(code).bytes
   let shown = 0
   const pack = await getPack(code, (loaded) => {
-    if (loaded - shown < total / 200 && loaded < total) return
+    if (loaded && loaded - shown < total / 200 && loaded < total) return
     shown = loaded
     progress({ step: 'download', loaded, total })
   })
   progress({ step: 'start' })
-  const [engine, vad] = await Promise.all([Engine.start(base), getEngineFile(base, 'silero_vad.packed')])
+  const vad = await getEngineFile(base, 'silero_vad.packed'), engine = await Engine.start(base, helpers)
   const hear = engine.listen(pack, vad, code, hints, strength), words: Word[] = []
   let done = 0
   const add = (piece?: Float32Array) => {
@@ -34,7 +34,7 @@ async function transcribe({ base, code, hints, strength }: Job, sound: Sound) {
   answer({ type: 'words', words })
 }
 
-async function detect({ base }: Job, sound: Sound) {
+async function detect({ base, helpers }: Job, sound: Sound) {
   const start = new Float32Array(Math.ceil(Math.min(DETECT_FROM, sound.duration + 6)) * RATE)
   let length = 0
   for await (const piece of sound.pieces) {
@@ -43,7 +43,9 @@ async function detect({ base }: Job, sound: Sound) {
     length += Math.min(room, piece.length)
     if (length === start.length) break
   }
-  const [engine, vad, model] = await Promise.all([Engine.start(base), getEngineFile(base, 'silero_vad.packed'), getEngineFile(base, 'tinylid.packed')])
+  const [vad, model] = await Promise.all([getEngineFile(base, 'silero_vad.packed'), getEngineFile(base, 'tinylid.packed')])
+  progress({ step: 'start' })
+  const engine = await Engine.start(base, helpers)
   const found = engine.detect(model, vad, start.subarray(0, length), Object.keys(SPOKEN))
   answer({ type: 'language', code: isSpoken(found?.code) ? found.code : undefined, sure: found?.sure ?? 0 })
 }

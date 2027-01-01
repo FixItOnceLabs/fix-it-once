@@ -13,7 +13,8 @@ const test = base.extend<{ app: Editor }>({
   app: async ({ page }, use) => {
     const problems: string[] = []
     page.on('pageerror', (e) => problems.push(e.message))
-    page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()) })
+    // That status is Firefox's for a font that was still loading when the page was reloaded.
+    page.on('console', (m) => { if (m.type() === 'error' && !/download failed.*status=2152398850/.test(m.text())) problems.push(m.text()) })
     page.context().on('request', (r) => {
       if (LOCAL.test(r.url()) || r.url() === oneFile) return
       if (new URL(r.url()).host !== 'localhost:4173' || r.method() !== 'GET') problems.push(`request: ${r.method()} ${r.url()}`)

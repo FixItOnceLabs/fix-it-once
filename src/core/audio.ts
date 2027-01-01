@@ -47,10 +47,10 @@ export class Resampler {
   }
 }
 
-/** Mixes channels that follow one another in `planes` into one. */
+/** Mixes channels that follow one another in `planes` into one. Broken samples become silence, and nothing is louder than full scale. */
 export function mix(planes: Float32Array, channels: number): Float32Array {
-  if (channels === 1) return planes
   const frames = planes.length / channels, out = new Float32Array(frames)
   for (let c = 0; c < channels; c++) for (let i = 0; i < frames; i++) out[i]! += planes[c * frames + i]! / channels
+  for (let i = 0; i < frames; i++) out[i] = Number.isFinite(out[i]) ? Math.max(-1, Math.min(1, out[i]!)) : 0
   return out
 }

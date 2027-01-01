@@ -10,6 +10,8 @@ export interface Job {
   code: SpokenCode
   hints: string
   strength: number
+  /** One for each extra thread, which the page has already started. */
+  helpers: MessagePort[]
 }
 
 export type Trouble = 'offline' | 'changed' | 'no sound' | 'unreadable' | 'memory' | 'broken'

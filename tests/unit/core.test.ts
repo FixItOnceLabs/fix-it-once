@@ -453,6 +453,7 @@ describe('sound', () => {
     expect(new Resampler(RATE).push(sound)).toBe(sound)
   })
   it('mixes channels', () => expect([...mix(Float32Array.of(1, 0, 0, 1), 2)]).toEqual([0.5, 0.5]))
+  it('turns broken samples into silence', () => expect([...mix(Float32Array.of(NaN, Infinity, 0.25, -3), 1)]).toEqual([0, 0, 0.25, -1]))
 })
 
 describe('words to subtitles', () => {
