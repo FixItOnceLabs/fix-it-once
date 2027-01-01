@@ -93,7 +93,7 @@ export function Player({ ref, cues, format, hasSuggestion, mediaUrl, onLine, onM
   const caption = plain && format === 'vtt' ? decodeEntities(plain) : plain
   return (
     <section aria-label="Player" className="flex min-h-0 flex-col justify-center gap-3 bg-stage p-3 text-stage-foreground lg:gap-5 lg:p-7">
-      <div className="relative flex min-h-24 items-center justify-center overflow-hidden rounded-[14px] bg-black/40 max-lg:h-[24dvh] lg:aspect-video">
+      <div className="relative flex min-h-24 items-center justify-center overflow-hidden rounded-[14px] bg-black/40 max-lg:h-[24dvh] short:h-auto short:flex-1 lg:aspect-video">
         {mediaUrl && (
           <video
             ref={media}
@@ -132,7 +132,7 @@ export function Player({ ref, cues, format, hasSuggestion, mediaUrl, onLine, onM
             onChange={(e) => seek(Number(e.target.value))}
             className="absolute inset-0 w-full cursor-pointer opacity-0" />
         </div>
-        <span className="font-mono text-sm text-[#b3bdc6] tabular-nums">{clock(time, false)}<span className="max-sm:hidden"> / {clock(length, false)}</span></span>
+        <span className="font-mono text-sm text-[#b3bdc6] tabular-nums short:hidden">{clock(time, false)}<span className="max-sm:hidden"> / {clock(length, false)}</span></span>
       </div>
     </section>
   )

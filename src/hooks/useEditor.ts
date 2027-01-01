@@ -1,10 +1,12 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import * as editor from '@/core/editor'
 import { findSuggestions, type Suggestion } from '@/core/memory'
-import { mergeNames, removeName, saveName, type Name, type NameBook, type Pair } from '@/core/names'
+import { removeName, saveName, type Name, type NameBook, type Pair } from '@/core/names'
+import { sampleSrt, starterNames, TOPICS, type TopicId } from '@/core/samples'
+import { addLists, namesInUse, openSeries, ownNames, putBack, removeSeries, SAMPLE, type Books, type Lists } from '@/core/series'
 import type { Cue } from '@/core/srt'
 import { parseSubtitles } from '@/core/subtitles'
-import { count } from '@/lib/utils'
+import { count, seconds } from '@/lib/utils'
 import type { NameStore } from '@/platform/types'
 
 export interface Notice {
@@ -27,8 +29,8 @@ interface State { project: editor.Project; notice?: Notice; recent?: Recent }
 const NONE: Suggestion[] = []
 const HISTORY = 200
 
-export function useEditor(store: NameStore, savedNames: NameBook, savedBackedUp: boolean, storageBlocked: boolean) {
-  const [state, setState] = useState<State>({ project: { ...editor.emptyProject, names: savedNames } })
+export function useEditor(store: NameStore, savedBooks: Books, savedBackedUp: boolean, storageBlocked: boolean) {
+  const [state, setState] = useState<State>({ project: { ...editor.emptyProject, ...savedBooks } })
   const [blocked, setBlocked] = useState(storageBlocked)
   const [backedUp, setBackedUp] = useState(savedBackedUp)
   const current = useRef(state)
@@ -36,15 +38,21 @@ export function useEditor(store: NameStore, savedNames: NameBook, savedBackedUp:
   const exported = useRef<readonly Cue[]>(state.project.cues)
 
   const show = useCallback((next: State) => {
-    const before = current.current.project.names, after = next.project.names
+    const before = current.current.project, after = next.project, work: Promise<void>[] = []
     current.current = next
     setState(next)
-    if (before === after) return
-    const changed = [...after.values()].filter((entry) => before.get(entry.name) !== entry)
-    const removed = [...before.keys()].filter((name) => !after.has(name))
-    if (!changed.length && !removed.length) return
-    setBackedUp(false)
-    store.save(changed, removed).catch(() => setBlocked(true))
+    const save = (was: NameBook | undefined, now: NameBook, series?: string) => {
+      if (was === now) return
+      const changed = [...now.values()].filter((entry) => was?.get(entry.name) !== entry)
+      const removed = [...was?.keys() ?? []].filter((name) => !now.has(name))
+      if (changed.length || removed.length || !was) work.push(store.save(changed, removed, series))
+    }
+    save(before.names, after.names)
+    for (const [name, now] of after.series) if (name !== SAMPLE) save(before.series.get(name), now, name)
+    for (const name of before.series.keys()) if (name !== SAMPLE && !after.series.has(name)) work.push(store.removeSeries(name))
+    if (work.length) setBackedUp(false)
+    if (before.current !== after.current && after.current !== SAMPLE) work.push(store.setCurrent(after.current))
+    Promise.all(work).catch(() => setBlocked(true))
   }, [store])
 
   const actions = useMemo(() => {
@@ -53,8 +61,8 @@ export function useEditor(store: NameStore, savedNames: NameBook, savedBackedUp:
       history.current = [...history.current.slice(1 - HISTORY), project()]
       show({ project: next, notice: notice && { canUndo: true, ...notice }, recent })
     }
-    const changeNames = (names: NameBook, text: string) =>
-      change({ ...project(), names }, { kind: 'info', text, offer: 'all', aboutNames: true })
+    const changeNames = (next: editor.Project, text: string) =>
+      change(next, { kind: 'info', text, offer: 'all', aboutNames: true })
     const waiting = () => current.current.notice?.offer ?? 'all'
     return {
       say: (kind: Notice['kind'], text: string, more: Partial<Notice> = {}) => show({ ...current.current, notice: { kind, text, ...more } }),
@@ -66,14 +74,27 @@ export function useEditor(store: NameStore, savedNames: NameBook, savedBackedUp:
         if (!cues.length) return false
         const replacing = project().cues.length > 0
         exported.current = cues
-        change({ ...project(), ...subtitles, fileName },
+        change({ ...removeSeries(project(), SAMPLE), ...subtitles, fileName },
           { kind: 'info', text: `Opened ${fileName}, ${count(cues.length, 'line')}.`, offer: 'all', canUndo: replacing })
         return true
+      },
+      /** Opens one of the two sample files. The first one starts with a fresh name book of its own. */
+      openSample(topic: TopicId, part: 0 | 1) {
+        const subtitles = parseSubtitles(sampleSrt(topic, part)), now = project()
+        exported.current = subtitles.cues
+        change({
+          ...now, ...subtitles, fileName: TOPICS[topic].files[part]![0], current: SAMPLE,
+          series: part ? now.series : new Map(now.series).set(SAMPLE, starterNames(topic)),
+        }, part ? { kind: 'info', text: `Opened the sample, ${count(subtitles.cues.length, 'line')}.`, offer: 'all' } : undefined)
+      },
+      shift(ms: number, fromId?: number) {
+        const next = editor.shiftTimes(project(), ms, fromId), moved = next.cues.filter((cue, i) => cue !== project().cues[i]).length
+        if (moved) change(next, { kind: 'info', text: `Moved ${count(moved, 'line')} ${seconds(ms)} ${ms > 0 ? 'later' : 'earlier'}.`, offer: 'all' })
       },
       edit(id: number, text: string) {
         const { project: next, learned } = editor.editCue(project(), id, text)
         if (next === project()) return
-        if (learned.length) change(next, { kind: 'info', text: 'Saved to your name book.', offer: learned.map((p) => p.to) }, { kind: 'learned', pairs: learned, ids: new Set([id]) })
+        if (learned.length) change(next, { kind: 'info', text: next.names === project().names && next.current && next.current !== SAMPLE ? `Saved to the names for “${next.current}”.` : 'Saved to your name book.', offer: learned.map((p) => p.to) }, { kind: 'learned', pairs: learned, ids: new Set([id]) })
         else change(next)
       },
       use(id: number, used: Suggestion) {
@@ -89,20 +110,28 @@ export function useEditor(store: NameStore, savedNames: NameBook, savedBackedUp:
           { kind: 'info', text: `Fixed ${count(approved.length, 'match', 'matches')} in ${count(ids.size, 'line')}.` }, { kind: 'used', pairs, ids })
       },
 
-      saveName(entry: Name, was?: string) {
-        changeNames(saveName(project().names, entry, was), `Saved “${entry.name}”.`)
+      /** `inSeries` says where the name belongs, if a series is open. */
+      saveName(entry: Name, was?: string, inSeries?: boolean) {
+        const names = saveName(namesInUse(project()), entry, was)
+        changeNames(putBack(project(), names, inSeries === undefined ? undefined : { names: [entry.name], inSeries }), `Saved “${entry.name}”.`)
       },
       deleteName(name: string) {
-        change({ ...project(), names: removeName(project().names, name) }, { kind: 'info', text: `Deleted “${name}”.`, aboutNames: true })
+        change(putBack(project(), removeName(namesInUse(project()), name)), { kind: 'info', text: `Deleted “${name}”.`, aboutNames: true })
       },
-      addNames(list: readonly Name[]) {
-        const { book, added, updated, same, kept } = mergeNames(project().names, list)
+      addNames(lists: Lists) {
+        const { books, added, updated, same, kept } = addLists(project(), lists), newSeries = books.series.size - project().series.size
         const text = [
-          `Added ${count(added, 'name')}.`, updated && `Updated ${updated}.`, same && `${same} already there.`,
-          kept && `Kept your own fix for ${count(kept, 'spelling')}.`,
+          `Added ${count(added, 'name')}${!lists.series && books.current ? ` to “${books.current}”` : ''}.`, newSeries > 0 && `Added ${count(newSeries, 'series', 'series')}.`,
+          updated && `Updated ${updated}.`, same && `${same} already there.`, kept && `Kept your own fix for ${count(kept, 'spelling')}.`,
         ].filter(Boolean).join(' ')
-        if (added || updated) changeNames(book, text)
+        if (added || updated || newSeries) changeNames(books, text)
         else show({ ...current.current, notice: { kind: 'info', text, aboutNames: true } })
+      },
+      openSeries(name: string) {
+        change(openSeries(project(), name), { kind: 'info', text: name ? `Using the names for “${name}”.` : 'Using only your main name book.', offer: 'all', canUndo: false })
+      },
+      deleteSeries(name: string) {
+        change(removeSeries(project(), name), { kind: 'info', text: `Deleted the series “${name}” and its names.`, aboutNames: true })
       },
       markBackedUp() {
         setBackedUp(true)
@@ -114,27 +143,28 @@ export function useEditor(store: NameStore, savedNames: NameBook, savedBackedUp:
         if (last) show({ project: last, notice: { kind: 'info', text: 'Undone.', offer: 'all' } })
       },
       markExported: () => { exported.current = project().cues },
-      hasUnsavedEdits: () => project().cues !== exported.current,
+      hasUnsavedEdits: () => project().current !== SAMPLE && project().cues !== exported.current,
     }
   }, [show, store])
 
   const { project, notice, recent } = state
-  const cache = useRef({ names: project.names, found: new WeakMap<Cue, Suggestion[]>() })
+  const names = namesInUse(project)
+  const cache = useRef({ names, found: new WeakMap<Cue, Suggestion[]>() })
   const suggestions = useMemo(() => {
-    if (cache.current.names !== project.names) cache.current = { names: project.names, found: new WeakMap() }
+    if (cache.current.names !== names) cache.current = { names, found: new WeakMap() }
     const { found } = cache.current, all = new Map<number, Suggestion[]>()
     for (const cue of project.cues) {
       let list = found.get(cue)
       if (!list) {
-        list = findSuggestions(project.names, cue)
+        list = findSuggestions(names, cue)
         found.set(cue, list.length ? list : NONE)
       }
       if (list.length) all.set(cue.id, list)
     }
     return all
-  }, [project.cues, project.names])
+  }, [project.cues, names])
 
-  return { project, notice, recent, suggestions, blocked, backedUp, actions }
+  return { project, names, own: project.current ? ownNames(project) : undefined, notice, recent, suggestions, blocked, backedUp, actions }
 }
 
 export type EditorActions = ReturnType<typeof useEditor>['actions']

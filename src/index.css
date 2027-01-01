@@ -3,6 +3,9 @@
 @import '@fontsource-variable/geist-mono';
 @import '@fontsource-variable/bricolage-grotesque';
 
+/* A phone on its side: too low to stack the video and the lines, so they go side by side. */
+@custom-variant short (@media (orientation: landscape) and (max-height: 32rem) and (min-width: 35rem) and (max-width: 63.99rem));
+
 @theme inline {
   --font-sans: 'Geist Variable', 'Noto Sans', 'Noto Sans Devanagari', 'Noto Sans Telugu', 'Noto Sans SC', system-ui, sans-serif;
   --font-mono: 'Geist Mono Variable', Consolas, monospace;

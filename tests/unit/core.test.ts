@@ -5,7 +5,10 @@ import { findHits, replaceAll } from '@/core/matching'
 import { findCorrections, findSuggestions } from '@/core/memory'
 import { fromPairs, makeName, mergeNames, remember, removeName, saveName, type NameBook } from '@/core/names'
 import { decodeText, formatSrt, parseSrt } from '@/core/srt'
+import { isTopic, sampleSrt, starterNames, TOPICS, type TopicId } from '@/core/samples'
+import { addLists, namesInUse, openSeries, ownNames, putBack, removeSeries, SAMPLE, type Books } from '@/core/series'
 import { formatSubtitles, parseSubtitles } from '@/core/subtitles'
+import { earliestShift, shiftCues } from '@/core/timing'
 
 const stamp = (s: number) => `00:00:${String(s).padStart(2, '0')}`
 const srt = (...texts: string[]) =>
@@ -14,6 +17,7 @@ const srt = (...texts: string[]) =>
 const book = (words: Record<string, string>) => fromPairs(Object.entries(words))
 const pairs = (names: NameBook) => Object.fromEntries([...names.values()].flatMap((n) => n.wrong.map((w) => [w, n.name])))
 const named = (...names: string[]): NameBook => new Map(names.map((n) => [n, makeName(n)]))
+const only = (names: NameBook) => ({ names, series: new Map<string, NameBook>() })
 const project = (words: Record<string, string>, ...texts: string[]): Project =>
   ({ ...emptyProject, cues: parseSrt(srt(...texts)), names: book(words) })
 const texts = (p: Project) => p.cues.map((c) => c.text)
@@ -190,21 +194,22 @@ describe('name book files', () => {
   ].map((n) => [n.name, n]))
   const list = [...full.values()]
   it('JSON and CSV read back the same', () => {
-    expect(parseJson(formatJson(full))).toEqual(list)
-    expect(parseCsv(formatCsv(full))).toEqual(list)
+    expect(parseJson(formatJson(only(full)))).toEqual({ names: list, series: new Map() })
+    expect(parseCsv(formatCsv(only(full)))).toEqual({ names: list, series: new Map() })
   })
-  it('a spreadsheet never sees a formula', () => expect(formatCsv(full)).not.toMatch(/(^|,)"?[=+@-]/m))
+  it('a spreadsheet never sees a formula', () => expect(formatCsv(only(full))).not.toMatch(/(^|,)"?[=+@-]/m))
   it('reads CSV from other programs', () => {
-    expect(parseCsv('Note;Name\r\nmy friend;Priyanka\r\n;"Kuala\nLumpur"\r\n;;\r\n').map((n) => [n.name, n.note])).toEqual([['Priyanka', 'my friend'], ['Kuala Lumpur', '']])
-    expect(parseCsv('Siobhan,shivorn|shivon\nCoogee').map((n) => [n.name, n.wrong])).toEqual([['Siobhan', ['shivorn', 'shivon']], ['Coogee', []]])
+    expect(parseCsv('Note;Name\r\nmy friend;Priyanka\r\n;"Kuala\nLumpur"\r\n;;\r\n').names.map((n) => [n.name, n.note])).toEqual([['Priyanka', 'my friend'], ['Kuala Lumpur', '']])
+    expect(parseCsv('Siobhan,shivorn|shivon\nCoogee').names.map((n) => [n.name, n.wrong])).toEqual([['Siobhan', ['shivorn', 'shivon']], ['Coogee', []]])
   })
   it('reads word lists from the first version', () => {
     const words = [null, 3, { from: 'a' }, { from: ' ', to: 'x' }, { from: 'x', to: 'x' }, { from: ' Teh ', to: 'the' }]
-    expect(parseJson(JSON.stringify({ app: 'fix-once', version: 1, words }))).toEqual([makeName('the', { wrong: ['teh'], learned: true })])
+    expect(parseJson(JSON.stringify({ app: 'fix-once', version: 1, words }))).toEqual({ names: [makeName('the', { wrong: ['teh'], learned: true })], series: new Map() })
   })
   it('refuses other files and skips broken entries', () => {
     for (const source of ['', 'hi', 'null', '[]', '{"names":[]}', '{"app":"fix-once"}']) expect(parseJson(source)).toBeUndefined()
-    expect(parseJson(JSON.stringify({ app: 'fix-once', names: [null, 4, {}, { name: 5 }, { name: 'Ok', wrong: 'no', other: 7 }] }))).toEqual([makeName('Ok')])
+    expect(parseJson(JSON.stringify({ app: 'fix-once', names: [null, 4, {}, { name: 5 }, { name: 'Ok', wrong: 'no', other: 7 }], series: [null, { name: 'x' }, { name: 'A', names: [5, { name: 'B' }] }] })))
+      .toEqual({ names: [makeName('Ok')], series: new Map([['A', [makeName('B')]]]) })
   })
   it('reads a pasted list', () =>
     expect(parsePasted('1. Priyanka\n- Kuala  Lumpur\r\n\nGlowberry, Kumora\nPriyanka\n3M').map((n) => n.name)).toEqual(['Priyanka', 'Kuala Lumpur', 'Glowberry', 'Kumora', '3M']))
@@ -315,4 +320,108 @@ it('looks for near misses of 200 names in 2,000 varied lines in under a second',
   const ms = performance.now() - start
   console.log(`near misses: ${Math.round(ms)} ms`)
   expect(ms).toBeLessThan(1000)
+})
+
+describe('shifting timings', () => {
+  const source = '1\n00:00:01,250 --> 00:00:02,900 X1:40\none\n\n2\n00:59:59,999 --> 1:00:00,5\ntwo\n'
+  const shifted = (text: string, ms: number, from?: number) => {
+    const subtitles = parseSubtitles(text)
+    return formatSubtitles({ ...subtitles, cues: shiftCues(subtitles.cues, ms, from) })
+  }
+  it('moves times exactly, and keeps how they are written', () => {
+    expect(shifted(source, 1001)).toBe('1\n00:00:02,251 --> 00:00:03,901 X1:40\none\n\n2\n01:00:01,000 --> 1:00:01,501\ntwo\n')
+    expect(shifted(source, 0)).toBe(source)
+  })
+  it('there and back is the same file', () => {
+    const file = srt('a', 'b', 'c')
+    for (const ms of [1, 333, 3_600_000]) expect(shifted(shifted(file, ms), -ms)).toBe(file)
+  })
+  it('from one line on, leaving the ones before it', () => {
+    const [a, b, c] = shiftCues(parseSrt(srt('a', 'b', 'c')), -500, 1)
+    expect([a!.start, b!.start, b!.end, c!.start]).toEqual([1.25, 2.75, 4.4, 4.75])
+  })
+  it('VTT: short times, settings, word times and everything around them', () => {
+    expect(shifted('WEBVTT\n\nNOTE 00:01.000\n\n59:59.500 --> 59:59.900 line:0\na <00:59:59.700>b\n', 600))
+      .toBe('WEBVTT\n\nNOTE 00:01.000\n\n01:00:00.100 --> 01:00:00.500 line:0\na <01:00:00.300>b\n')
+  })
+  it('stops before zero and before the line in front', () => {
+    const cues = parseSrt(srt('a', 'b', 'c'))
+    expect([earliestShift(cues), earliestShift(cues, 1), earliestShift([])]).toEqual([-1250, -2000, 0])
+    expect(shiftCues(cues, earliestShift(cues))[0]!.time).toBe('00:00:00,000 --> 00:00:01,650')
+  })
+})
+
+describe('series', () => {
+  const books = (main: NameBook, own: NameBook): Books => ({ names: main, series: new Map([['Show', own]]), current: 'Show' })
+  const edit = (b: Books, before: string, after: string) => putBack(b, remember(namesInUse(b), findCorrections(before, after)))
+  it('adds its names to the main ones, only while it is open', () => {
+    const b = books(named('Parramatta'), named('Priyanka'))
+    expect([...namesInUse(b).keys()]).toEqual(['Parramatta', 'Priyanka'])
+    expect([...namesInUse(openSeries(b, '')).keys()]).toEqual(['Parramatta'])
+  })
+  it('keeps what it learns, and adds to a main name in the main book', () => {
+    let b = books(named('Parramatta'), new Map())
+    b = edit(b, 'hi shivorn', 'hi Siobhan')
+    expect([pairs(ownNames(b)), pairs(b.names)]).toEqual([{ shivorn: 'Siobhan' }, {}])
+    b = edit(b, 'in paramata', 'in Parramatta')
+    expect([pairs(ownNames(b)), pairs(b.names)]).toEqual([{ shivorn: 'Siobhan' }, { paramata: 'Parramatta' }])
+  })
+  it('wins over the main book, which keeps its own spelling for other series', () => {
+    let b = books(book({ kumara: 'Kumara Ltd' }), book({ kumara: 'Kumora' }))
+    expect(pairs(namesInUse(b))).toEqual({ kumara: 'Kumora' })
+    b = edit(b, 'the cumara', 'the Kumara Ltd')
+    expect(pairs(b.names)).toEqual({ cumara: 'Kumara Ltd', kumara: 'Kumara Ltd' })
+    expect(pairs(namesInUse(openSeries(b, '')))).toEqual({ cumara: 'Kumara Ltd', kumara: 'Kumara Ltd' })
+  })
+  it('moves a name between the books, also when it is renamed', () => {
+    const b = books(new Map(), named('Priyanka'))
+    const moved = putBack(b, saveName(namesInUse(b), makeName('Priyanka S'), 'Priyanka'), { names: ['Priyanka S'], inSeries: false })
+    expect([[...moved.names.keys()], [...ownNames(moved).keys()]]).toEqual([['Priyanka S'], []])
+    const back = putBack(moved, saveName(namesInUse(moved), makeName('Priyanka S', { note: 'x' }), 'Priyanka S'), { names: ['Priyanka S'], inSeries: true })
+    expect([[...back.names.keys()], [...ownNames(back).keys()]]).toEqual([[], ['Priyanka S']])
+  })
+  it('deleting a name removes it from both books, and deleting a series leaves the main one', () => {
+    const b = books(named('A', 'B'), named('A', 'C'))
+    const less = putBack(b, removeName(namesInUse(b), 'A'))
+    expect([[...less.names.keys()], [...ownNames(less).keys()]]).toEqual([['B'], ['C']])
+    expect(removeSeries(b, 'Show')).toEqual({ names: b.names, series: new Map(), current: '' })
+  })
+  it('exports and imports as JSON and CSV, without the sample', () => {
+    const b = { ...books(named('A'), book({ bb: 'B' })), current: '' }
+    const all = { ...b, series: new Map(b.series).set(SAMPLE, named('Z')) }
+    const empty: Books = { names: new Map(), series: new Map(), current: '' }
+    expect(addLists(empty, parseJson(formatJson(all))!).books).toEqual(b)
+    const csv = addLists(empty, parseCsv(formatCsv(all))).books
+    expect([[...csv.names.keys()], pairs(csv.series.get('Show')!), csv.series.size]).toEqual([['A'], { bb: 'B' }, 1])
+  })
+  it('a plain list goes to the open series, and a name that is already in the main book is left there', () => {
+    const { books: b, added, same } = addLists(books(named('A'), new Map()), { names: [makeName('A'), makeName('C')] })
+    expect([[...ownNames(b).keys()], added, same]).toEqual([['C'], 1, 1])
+  })
+  it('the sample never touches the main book', () => {
+    const b: Books = { names: named('Siobhan'), series: new Map([[SAMPLE, named('Kealy')]]), current: SAMPLE }
+    const after = edit(b, 'shivorn', 'Siobhan')
+    expect(after.names).toBe(b.names)
+    expect(pairs(ownNames(after))).toEqual({ shivorn: 'Siobhan' })
+  })
+})
+
+describe('samples', () => {
+  it.each(Object.keys(TOPICS) as TopicId[])('%s: a name fixed in file 1 is suggested in file 2', (id) => {
+    const { right, wrong } = TOPICS[id], [one, two] = [parseSrt(sampleSrt(id, 0)), parseSrt(sampleSrt(id, 1))]
+    let p: Project = { ...emptyProject, cues: one, series: new Map([[SAMPLE, starterNames(id)]]), current: SAMPLE }
+    expect(findMatches(p)).toEqual([])
+    const line = one.find((cue) => cue.text.includes(wrong))!
+    p = editCue(p, line.id, line.text.replace(wrong, right)).project
+    const found = findMatches({ ...p, cues: two }).map(({ suggestion: s }) => `${s.kind} ${s.name}`)
+    expect(found).toContain(`saved ${right}`)
+    expect(found.filter((f) => f.startsWith('near'))).toHaveLength(1)
+  })
+  it('knows a topic from anything else', () => expect(['videos', 'toString', null].map(isTopic)).toEqual([true, false, false]))
+})
+
+it('a name of two words that is already right is not a near miss with the word before it', () => {
+  const suggest = (text: string) => findSuggestions(named('Velmora Balm'), { text, skipped: [] }).map((s) => s.from)
+  expect(suggest('Our first product is the Velmora Balm.')).toEqual([])
+  expect(suggest('Try the Velmorra Balm.')).toHaveLength(1)
 })

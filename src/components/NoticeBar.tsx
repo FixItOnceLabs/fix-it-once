@@ -23,11 +23,11 @@ export function NoticeBar({ notice, matches, names, onFix, onBackUp, onUndo, onD
 
   // The two regions always exist, because screen readers only announce changes inside them.
   return (
-    <div className="pointer-events-none absolute inset-x-3 bottom-3 z-10 lg:inset-x-8 lg:bottom-7">
+    <div className="pointer-events-none z-10 max-lg:mx-3 max-lg:has-data-notice:my-2 lg:absolute lg:inset-x-8 lg:bottom-7">
       <p role="alert" className="sr-only">{notice?.kind === 'error' && text}</p>
       <p role="status" className="sr-only">{notice?.kind === 'info' && text}</p>
       {notice && (
-        <div data-notice className="appear pointer-events-auto flex flex-wrap items-center gap-2 rounded-[14px] bg-primary p-3 pl-5 text-primary-foreground shadow-xl">
+        <div data-notice className="appear pointer-events-auto flex flex-wrap items-center gap-2 rounded-[14px] bg-primary p-3 pl-5 max-sm:gap-1 max-sm:p-2 max-sm:pl-4 text-primary-foreground shadow-xl">
           <span aria-hidden className="min-w-48 flex-1 break-words">{text}</span>
           {matches > 0 && (
             <Button id="fix-all" variant="highlight" onClick={onFix}>{matches === 1 ? 'Fix 1 match' : `Fix all ${matches.toLocaleString('en')} matches`}</Button>

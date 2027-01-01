@@ -13,3 +13,6 @@ export function clock(seconds: number, tenths = true): string {
 }
 
 export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`
+
+/** 1000 -> "1 second", -250 -> "0.25 seconds" */
+export const seconds = (ms: number) => `${Math.abs(ms) / 1000} ${Math.abs(ms) === 1000 ? 'second' : 'seconds'}`

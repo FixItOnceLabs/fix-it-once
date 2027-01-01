@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react'
 type Action = 'open' | 'export' | 'undo' | 'play' | 'help' | 'next' | 'previous' | 'use' | 'skip'
 
 function actionFor(e: KeyboardEvent): Action | undefined {
-  const typing = e.target instanceof HTMLTextAreaElement
+  const typing = e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLInputElement && e.target.type === 'text')
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
     const key = e.key.toLowerCase()
     return key === 'o' ? 'open' : key === 's' ? 'export' : key === 'z' && !typing ? 'undo' : undefined
