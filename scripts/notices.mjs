@@ -19,6 +19,10 @@ parts.unshift({
   head: 'shadcn/ui (the button and dialog in src/components/ui are based on it)\nLicence: MIT',
   text: readFileSync(new URL('shadcn-licence.txt', import.meta.url), 'utf8').trim(),
 })
+parts.unshift({
+  head: 'SCOWL word lists, sizes 10 and 20 (the everyday words in src/core/common.ts)',
+  text: readFileSync(new URL('scowl-licence.txt', import.meta.url), 'utf8').trim(),
+})
 const line = '-'.repeat(72)
 writeFileSync('public/THIRD-PARTY-NOTICES.txt',
   `Fix It Once includes the software and fonts below.\n\n${parts.map((p) => `${line}\n${p.head}\n\n${p.text}\n`).join('\n')}`)
