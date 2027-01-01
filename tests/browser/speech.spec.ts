@@ -188,6 +188,20 @@ test.describe('speech to text', () => {
     await expect(page.getByRole('alert').filter({ hasText: 'This file has no sound.' })).toBeVisible()
   })
 
+  test('if an extra thread crashes, it goes on without them', async ({ browser }) => {
+    const context = await browser.newContext({ serviceWorkers: 'block' }), app = new Maker(await context.newPage())
+    await app.answer(context)
+    let crashes = 0
+    await context.route('**/assets/helper-*.js', (route) => { crashes++; return route.fulfill({ contentType: 'text/javascript', headers: { 'cross-origin-embedder-policy': 'require-corp' }, body: 'onmessage = () => { throw new Error("crash") }' }) })
+    await app.start()
+    await app.pick(clip('shop.webm'))
+    await app.make().click()
+    await app.made()
+    expect(crashes).toBeGreaterThan(0)
+    await expect(app.page.locator('li.cue')).toHaveCount(4)
+    await context.close()
+  })
+
   test('if the page died in the middle, it says so next time', async ({ app, page }) => {
     await page.addInitScript(() => { if (location.protocol.startsWith('http')) localStorage.setItem('fix-it-once-listening', '1') })
     await app.start()

@@ -1,4 +1,5 @@
 import { mix, RATE } from '@/core/audio'
+import { isIos } from '../device'
 import type { Speech } from '../types'
 import { isSaved } from './download'
 import type { Answer, Job, Progress, Trouble } from './messages'
@@ -21,9 +22,12 @@ async function decodeWhole(file: File): Promise<Float32Array<ArrayBuffer> | unde
 
 const START_LIMIT = 20_000, MOST_THREADS = 4
 
-/** Extra threads for the engine. The page starts them, because Firefox can freeze when a worker starts another one. */
+/**
+ * Extra threads for the engine. The page starts them, because Firefox can freeze when a worker starts another one.
+ * Not on an iPhone or iPad: there they crash with "Out of bounds memory access" (seen in Safari 26.2).
+ */
 function startHelpers() {
-  const count = self.crossOriginIsolated ? Math.min(MOST_THREADS, navigator.hardwareConcurrency || 1) - 1 : 0
+  const count = self.crossOriginIsolated && !isIos ? Math.min(MOST_THREADS, navigator.hardwareConcurrency || 1) - 1 : 0
   return Array.from({ length: count }, () => {
     const worker = new Worker(new URL('./helper.ts', import.meta.url), { type: 'module' }), { port1, port2 } = new MessageChannel()
     worker.postMessage(port1, [port1])
@@ -42,11 +46,13 @@ function run(job: Omit<Job, 'base' | 'helpers'>, stop: AbortSignal, onProgress?:
     const end = () => { clearTimeout(frozen); worker.terminate(); for (const helper of helpers) helper.worker.terminate(); stop.removeEventListener('abort', cancel) }
     const cancel = () => { end(); reject(stop.reason as Error) }
     stop.addEventListener('abort', cancel)
+    // Extra threads are the one part that a browser can freeze or crash on. Without them it is only slower.
+    const startAgain = () => { end(); resolve(once(sound, false)) }
+    for (const helper of helpers) helper.worker.onerror = (e) => { e.preventDefault(); startAgain() }
     worker.onmessage = ({ data }: MessageEvent<Answer>) => {
       clearTimeout(frozen)
       if (data.type === 'progress') {
-        // Extra threads are the one part that a browser can freeze on. Without them it is only slower.
-        if (threads && data.progress.step === 'start') frozen = setTimeout(() => { end(); resolve(once(sound, false)) }, START_LIMIT)
+        if (threads && data.progress.step === 'start') frozen = setTimeout(startAgain, START_LIMIT)
         return onProgress?.(data.progress)
       }
       end()

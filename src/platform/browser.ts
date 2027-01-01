@@ -1,12 +1,10 @@
 import { fromPairs, type Name } from '@/core/names'
 import { isTopic } from '@/core/samples'
 import { isHintLevel, isSpoken } from '@/core/speech'
+import { agent, isIos } from './device'
 import { speech } from './speech'
 import type { FileKind, Files, Install, InstallOffer, NameStore, Platform, Remembered, SavedNames, Theme } from './types'
 
-const agent = navigator.userAgent
-// An iPad says it is a Mac.
-const isIos = /iPhone|iPad|iPod/.test(agent) || (/Macintosh/.test(agent) && navigator.maxTouchPoints > 1)
 const isSafari = isIos || (/Safari/.test(agent) && !/Chrom|Android|Firefox/.test(agent))
 const isInstalled = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true
 
