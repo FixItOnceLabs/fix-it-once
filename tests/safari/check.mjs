@@ -73,7 +73,11 @@ const open = async () => {
   // To the page, a question from the driver may look like a click, which stops that, so wait before asking.
   if (!visited) await sleep(kind === 'iphone' ? 10_000 : 4000)
   visited = true
-  await until('the faster mode', () => js('return crossOriginIsolated && !!navigator.serviceWorker.controller'), 30_000)
+  await until('the faster mode', async () => {
+    const now = await js('return { isolated: crossOriginIsolated, controlled: !!navigator.serviceWorker.controller, clicked: navigator.userActivation?.hasBeenActive, again: sessionStorage.getItem("fix-it-once-loaded"), how: performance.getEntriesByType("navigation")[0]?.type }')
+    if (now.isolated && now.controlled) return true
+    throw new Error(JSON.stringify(now))
+  }, 30_000)
   await js(`window.seen = []; addEventListener('error', (e) => seen.push(e.message)); addEventListener('unhandledrejection', (e) => seen.push(String(e.reason))); addEventListener('securitypolicyviolation', (e) => seen.push('blocked ' + e.blockedURI))`)
   await until('the first screen', () => find('button', '^(Skip|Choose a file)$'))
 }

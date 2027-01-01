@@ -144,6 +144,7 @@ test('corrections saved by the first version move into the name book', async ({ 
   await app.book().click()
   await app.button('Delete 東京').click()
   await page.keyboard.press('Escape')
+  await page.waitForTimeout(200) // The name is deleted from storage a moment after it leaves the screen.
   await page.reload()
   expect(await app.names()).toEqual(all.slice(0, 2))
   expect(await page.evaluate(() => new Promise((ok) => {
