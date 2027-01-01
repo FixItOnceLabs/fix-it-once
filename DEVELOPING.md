@@ -2,10 +2,14 @@
 
 ## Good to know
 
-- Only your words are kept between visits. Export your subtitles before you close the page.
-- Words belong to one browser on one device. Use the word list export to move them.
-- A blank line inside a subtitle is removed, because SRT uses blank lines to separate subtitles.
+- Only your name book is kept between visits. Export your subtitles before you close the page.
+- The name book belongs to one browser on one device. Export it as JSON or CSV to move it. The JSON file holds everything.
+- Corrections saved by version 0.1 move into the name book the first time it opens. The old copy is left where it was, in the `fix-once` database.
+- A blank line inside a subtitle is removed when you edit it, because blank lines separate subtitles.
+- VTT files export with their styles, notes and settings. Only line endings change, to the plain kind. Converting between SRT and VTT keeps times and bold, italic and underline, and drops what the other format can't hold.
 - Two misspelled words side by side are saved as one phrase.
+- Near misses are found by sound, for names in Latin letters with a capital and at least five letters. Everyday English words are never taken for a name, apart from two that together sound exactly like one ("glow berry"). They start unticked in the review list.
+- A name split over two subtitles isn't found.
 - In text without spaces, such as Chinese or Thai, a saved word can also match inside a longer word.
 - It needs a recent browser: about Chrome or Edge 111, Firefox 128 or Safari 16.4, or later. Older ones show a message.
 
@@ -20,7 +24,7 @@ npm run dev
 
 `npm run build` writes the finished site to `dist`.
 
-`npm run one-file` writes `fix-it-once.html`, the whole app in one file that opens without a server. Run it again after any change, because people download that file. In Firefox, moving the file to another folder starts a new word list.
+`npm run one-file` writes `fix-it-once.html`, the whole app in one file that opens without a server. Run it again after any change, because people download that file. In Firefox, moving the file to another folder starts a new name book.
 
 ## Test it
 
@@ -53,8 +57,8 @@ Later stages need two cross-origin isolation headers. `public/_headers` sets the
 
 | Folder | What is in it |
 |---|---|
-| `src/core` | SRT files, matching, learning and editing. Plain TypeScript with no React or browser code. |
-| `src/platform` | What the app needs from the system: saving words, opening and saving files, the colour choice. `types.ts` has the interfaces and `browser.ts` the web version. |
+| `src/core` | SRT and VTT files, the name book, matching, near misses, learning and editing. Plain TypeScript with no React or browser code. |
+| `src/platform` | What the app needs from the system: saving the name book, opening and saving files, the colour choice. `types.ts` has the interfaces and `browser.ts` the web version. |
 | `src/hooks`, `src/components`, `src/App.tsx` | The React screens. |
 
 ### Moving to a desktop app with Tauri
@@ -62,7 +66,7 @@ Later stages need two cross-origin isolation headers. `public/_headers` sets the
 The core and the screens can stay as they are. You would:
 
 1. Add a Tauri project that loads `dist`.
-2. Write `src/platform/tauri.ts` with the same interfaces, using Tauri's file dialogs and a file or its store for words. Choose it in `src/platform/index.ts`.
+2. Write `src/platform/tauri.ts` with the same interfaces, using Tauri's file dialogs and a file or its store for the name book. Choose it in `src/platform/index.ts`.
 3. Set the rules from `public/_headers` in Tauri's own configuration, because that file is only read by web hosts.
 
 Interfaces for model downloads and workers will be added with the stages that need them.

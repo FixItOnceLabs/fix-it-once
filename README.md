@@ -14,15 +14,19 @@ No account, no upload, no subscription. Just open your subtitles and fix them.
 - **Teachers and trainers:** get course terms, student names and subject words right across a whole series.
 - **Podcasters and interviewers:** fix a guest's name once, then correct every matching line together.
 - **Community and local groups:** keep place names, family names and words from other languages spelled properly.
-- **Small teams:** export your word list and share it, so everyone's subtitles use the same spelling.
+- **Small teams:** export your name book and share it, so everyone's subtitles use the same spelling.
 - **Anyone with private recordings:** your files stay on your device while you work.
 
-You need an SRT subtitle file to start. Making subtitles from a video is [planned](#planned).
+You need an SRT or VTT subtitle file to start. Making subtitles from a video is [planned](#planned).
 
 ## What works today
 
-- Open, edit and export SRT subtitle files
-- Save short corrections in your browser and approve or skip suggestions
+- Open, edit and export SRT and VTT subtitle files, with timings kept exactly as they were
+- Keep a name book in your browser: correct spellings, the wrong ones captions use, and notes
+- Add your names before you start, by pasting a list
+- Get suggestions for saved mistakes, near-miss spellings and wrong capitals
+- Review every match in one list, and fix only the ones you tick
+- Back up and share your name book as a CSV or JSON file
 - Play a video or audio file alongside your subtitles
 - Your files are processed on your device and are not uploaded
 
