@@ -1,5 +1,7 @@
 import { fromPairs, type Name } from '@/core/names'
 import { isTopic } from '@/core/samples'
+import { isHintLevel, isSpoken } from '@/core/speech'
+import { speech } from './speech'
 import type { FileKind, Files, Install, InstallOffer, NameStore, Platform, Remembered, SavedNames, Theme } from './types'
 
 const agent = navigator.userAgent
@@ -175,4 +177,9 @@ export const browserPlatform: Platform = {
   names: new IndexedDbNames(), files, install,
   theme: remembered('fix-once-theme', (value): value is Theme => value === 'light' || value === 'dark'),
   topic: remembered('fix-it-once-topic', isTopic),
+  spoken: remembered('fix-it-once-spoken', isSpoken),
+  hintLevel: remembered('fix-it-once-hints', isHintLevel),
+  isPhone: isIos || /Android|Mobile/.test(agent),
+  // The one-file version may not connect to anything, and a browser only keeps files for an https address.
+  speech: import.meta.env.MODE !== 'one-file' && isSecureContext && 'caches' in globalThis ? speech : undefined,
 }

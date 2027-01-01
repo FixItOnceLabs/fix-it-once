@@ -1,5 +1,7 @@
 import type { Name } from '@/core/names'
 import type { TopicId } from '@/core/samples'
+import type { HintLevel, SpokenCode, Word } from '@/core/speech'
+import type { Progress, Trouble } from './speech/messages'
 
 /**
  * Everything the app needs from the system it runs on.
@@ -11,6 +13,11 @@ export interface Platform {
   theme: Remembered<Theme>
   topic: Remembered<TopicId>
   install: Install
+  /** Undefined where speech-to-text can't run, such as in the one-file version. */
+  speech?: Speech
+  spoken: Remembered<SpokenCode>
+  hintLevel: Remembered<HintLevel>
+  isPhone: boolean
 }
 
 export interface SavedNames {
@@ -55,4 +62,16 @@ export type InstallOffer = (() => void) | 'by hand'
 export interface Install {
   /** Calls back now and whenever the offer changes. Returns a function that stops it. */
   watch(change: (offer: InstallOffer | undefined) => void): () => void
+}
+
+export interface Heard { code: SpokenCode; /** From 0 to 1. */ sure: number }
+export interface Speech {
+  /** True if the page was closed or crashed in the middle of a job. */
+  stoppedLastTime: boolean
+  /** True once the language pack is on this device. */
+  isSaved(code: SpokenCode): Promise<boolean>
+  /** Gives the words that were said, or what went wrong. Throws if it is stopped. */
+  transcribe(file: File, options: { code: SpokenCode; hints: string[]; strength: number }, stop: AbortSignal, onProgress: (now: Progress) => void): Promise<Word[] | Trouble>
+  /** Guesses the language. Undefined if it can't tell. */
+  detect(file: File, stop: AbortSignal): Promise<Heard | undefined>
 }

@@ -7,8 +7,9 @@ import { build } from 'vite'
 const out = mkdtempSync(join(tmpdir(), 'fix-it-once-'))
 await build({ mode: 'one-file', logLevel: 'warn', build: { outDir: out, emptyOutDir: true, assetsInlineLimit: 100_000_000 } })
 const read = (...path) => readFileSync(join(out, ...path), 'utf8')
+// Speech-to-text is left out: this page may not connect to anything, so it couldn't fetch a language.
 const asset = (end) => {
-  const found = readdirSync(join(out, 'assets')).filter((f) => f.endsWith(end))
+  const found = readdirSync(join(out, 'assets')).filter((f) => f.startsWith('index-') && f.endsWith(end))
   if (found.length !== 1) throw new Error(`Expected one ${end} file, found ${found.length}`)
   return read('assets', found[0])
 }

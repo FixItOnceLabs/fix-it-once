@@ -1,6 +1,6 @@
 {
   "name": "fix-it-once",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "A subtitle editor that learns your words. Fix it once, not every video.",
   "license": "MIT",
   "private": true,
@@ -10,6 +10,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:pack": "node scripts/test-pack.mjs",
     "test:browser": "playwright test",
     "notices": "node scripts/notices.mjs",
     "one-file": "node scripts/one-file.mjs"
@@ -20,6 +21,7 @@
     "@fontsource-variable/geist-mono": "^6.0.2",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "mediabunny": "^1.66.8",
     "radix-ui": "^1.10.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

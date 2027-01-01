@@ -14,7 +14,10 @@ const headers = Object.fromEntries(
     .map((line) => [line.slice(0, line.indexOf(':')).trim(), line.slice(line.indexOf(':') + 1).trim()]),
 )
 
-/** Writes sw.js with a list of every built file, and a version that changes when any of them does. */
+/**
+ * Writes sw.js with a list of every built file but the speech-to-text engine, which is kept once it is used,
+ * and a version that changes when any of them does.
+ */
 function offline(): Plugin {
   let out = ''
   return {
@@ -24,7 +27,7 @@ function offline(): Plugin {
     closeBundle() {
       const files = readdirSync(out, { recursive: true, withFileTypes: true }).filter((f) => f.isFile())
         .map((f) => join(f.parentPath, f.name).slice(join(out, '/').length).replaceAll('\\', '/'))
-        .filter((f) => f !== 'sw.js' && f !== '_headers').sort()
+        .filter((f) => f !== 'sw.js' && f !== '_headers' && !f.startsWith('tinyasr/')).sort()
       const hash = createHash('sha256')
       for (const file of files) hash.update(file).update(readFileSync(join(out, file)))
       const list = files.map((f) => (f === 'index.html' ? './' : f))
@@ -39,5 +42,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), offline()],
   resolve: { alias: { '@': fileURLToPath(new URL('src', import.meta.url)) } },
   preview: { headers },
+  server: { headers: { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' } },
+  worker: { format: 'es' },
   test: { include: ['tests/unit/**/*.test.ts'], environment: 'node' },
 })
