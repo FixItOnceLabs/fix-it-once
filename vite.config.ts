@@ -16,23 +16,30 @@ const headers = Object.fromEntries(
 
 /**
  * Writes sw.js with a list of every built file but the speech-to-text engine, which is kept once it is used,
- * and a version that changes when any of them does.
+ * a version that changes when any of them does, and the rules in public/_headers.
+ * The page gets the content rules too, as they have to hold on a first visit to a host that can't send headers.
  */
 function offline(): Plugin {
-  let out = ''
+  let out = '', oneFile = false
   return {
     name: 'offline',
     apply: 'build',
-    configResolved(config) { out = config.build.outDir },
+    configResolved(config) { out = config.build.outDir; oneFile = config.mode === 'one-file' },
+    transformIndexHtml: () => oneFile ? [] : [{
+      tag: 'meta',
+      injectTo: 'head-prepend',
+      // A page can't set frame-ancestors itself.
+      attrs: { 'http-equiv': 'Content-Security-Policy', content: headers['Content-Security-Policy']!.replace(/; frame-ancestors.*/, '') },
+    }],
     closeBundle() {
       const files = readdirSync(out, { recursive: true, withFileTypes: true }).filter((f) => f.isFile())
         .map((f) => join(f.parentPath, f.name).slice(join(out, '/').length).replaceAll('\\', '/'))
         .filter((f) => f !== 'sw.js' && f !== '_headers' && !f.startsWith('tinyasr/')).sort()
-      const hash = createHash('sha256')
+      const hash = createHash('sha256').update(JSON.stringify(headers))
       for (const file of files) hash.update(file).update(readFileSync(join(out, file)))
       const list = files.map((f) => (f === 'index.html' ? './' : f))
       writeFileSync(join(out, 'sw.js'), readFileSync(new URL('scripts/sw.js', import.meta.url), 'utf8')
-        .replace('VERSION\'', `${hash.digest('hex').slice(0, 12)}'`).replace('FILES = []', `FILES = ${JSON.stringify(list)}`))
+        .replace('VERSION\'', `${hash.digest('hex').slice(0, 12)}'`).replace('FILES = []', `FILES = ${JSON.stringify(list)}`).replace('HEADERS = {}', `HEADERS = ${JSON.stringify(headers)}`))
     },
   }
 }

@@ -170,8 +170,16 @@ const install: Install = {
 }
 
 // Keeps a copy of the app itself, so it opens without a connection. The one-file version doesn't need it.
-if (import.meta.env.MODE === 'production' && 'serviceWorker' in navigator && location.protocol.startsWith('http'))
+if (import.meta.env.MODE === 'production' && 'serviceWorker' in navigator && location.protocol.startsWith('http')) {
   addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => {}) })
+  // Some hosts, such as GitHub Pages, can't send the headers that make speech-to-text fast. sw.js adds them from the
+  // next load on, so a first visit loads once more, unless the person has already started.
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (crossOriginIsolated || navigator.userActivation?.hasBeenActive !== false || sessionStorage.getItem('fix-it-once-loaded')) return
+    sessionStorage.setItem('fix-it-once-loaded', '1')
+    location.reload()
+  })
+}
 
 export const browserPlatform: Platform = {
   names: new IndexedDbNames(), files, install,

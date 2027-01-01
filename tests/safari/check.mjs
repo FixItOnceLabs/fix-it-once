@@ -10,13 +10,11 @@ const kind = process.argv[2] ?? 'safari', shots = `test-results/safari/${kind}`
 mkdirSync(shots, { recursive: true })
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 
-// The site, with the same headers as the real host.
-const headers = Object.fromEntries(readFileSync('dist/_headers', 'utf8').split('\n').filter((l) => /^\s+\S/.test(l))
-  .map((l) => [l.slice(0, l.indexOf(':')).trim(), l.slice(l.indexOf(':') + 1).trim()]))
+// The site, without any headers, as GitHub Pages serves it. The app's own sw.js adds the rules.
 const types = { html: 'text/html', js: 'text/javascript', css: 'text/css', wasm: 'application/wasm', svg: 'image/svg+xml', png: 'image/png', webmanifest: 'application/manifest+json', woff2: 'font/woff2' }
 const server = createServer((request, response) => {
   const path = request.url.split('?')[0].replace(/\/$/, '/index.html')
-  try { response.writeHead(200, { ...headers, 'Content-Type': types[path.split('.').pop()] ?? 'application/octet-stream' }).end(readFileSync(`dist${path}`)) } catch { response.writeHead(404).end() }
+  try { response.writeHead(200, { 'Content-Type': types[path.split('.').pop()] ?? 'application/octet-stream' }).end(readFileSync(`dist${path}`)) } catch { response.writeHead(404).end() }
 })
 await new Promise((ready) => server.listen(4180, 'localhost', ready))
 const HOME = 'http://localhost:4180/'
@@ -50,9 +48,18 @@ const find = (css, text = '') => js(`return [...document.querySelectorAll(argume
 const click = async (css, text) => {
   const element = await until(`find ${css} ${text ?? ''}`, () => find(css, text))
   await js(`arguments[0].scrollIntoView({ block: 'center' })`, element)
-  await wd('POST', `/element/${element[ELEMENT]}/click`)
+  // The driver's taps don't reach the page in the simulator, so there the page clicks for itself.
+  if (kind === 'iphone') await js('arguments[0].focus(); arguments[0].click()', element)
+  else await wd('POST', `/element/${element[ELEMENT]}/click`)
 }
-const type = async (keys) => { const at = await wd('GET', '/element/active'); await wd('POST', `/element/${at[ELEMENT]}/value`, { text: keys }) }
+const ENTER = '\uE007'
+const type = async (keys) => {
+  if (kind === 'iphone') return js(`
+    const box = document.activeElement
+    document.execCommand('insertText', false, arguments[0])
+    box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`, keys.replace(ENTER, ''))
+  const at = await wd('GET', '/element/active'); await wd('POST', `/element/${at[ELEMENT]}/value`, { text: keys })
+}
 const drop = (name, mime, bytes) => js(`
   const data = new DataTransfer()
   data.items.add(new File([Uint8Array.from(atob(arguments[2]), (c) => c.charCodeAt(0))], arguments[0], { type: arguments[1] }))
@@ -61,6 +68,8 @@ const lines = () => js(`return [...document.querySelectorAll('[data-text]')].map
 const shot = async (name) => writeFileSync(`${shots}/${name}.png`, Buffer.from(await wd('GET', '/screenshot'), 'base64'))
 const open = async () => {
   await wd('POST', '/url', { url: HOME })
+  // A first visit loads twice: the second time with the rules from sw.js.
+  await until('the faster mode', () => js('return crossOriginIsolated && !!navigator.serviceWorker.controller'), 30_000)
   await js(`window.seen = []; addEventListener('error', (e) => seen.push(e.message)); addEventListener('unhandledrejection', (e) => seen.push(String(e.reason))); addEventListener('securitypolicyviolation', (e) => seen.push('blocked ' + e.blockedURI))`)
   await until('the first screen', () => find('button', '^(Skip|Choose a file)$'))
 }
@@ -108,7 +117,7 @@ try {
     await click('[data-text]')
     await until('the text box', () => find('textarea'))
     await js(`const e = document.activeElement; e.setSelectionRange(0, e.value.length)`)
-    await type('We went to Woolloomooloo.\uE007')
+    await type('We went to Woolloomooloo.' + ENTER)
     await until('the suggestion', () => find('[data-use]'))
     await click('[data-use]')
     await until('the fix', async () => (await lines())[1] === 'The Woolloomooloo wharf.')
