@@ -88,6 +88,7 @@ export const speech: Speech = {
   },
   async detect(file, stop) {
     const result = await run({ kind: 'detect', sound: file, code: 'en', hints: '', strength: 0 }, stop)
-    return 'type' in result && result.type === 'language' && result.code ? { code: result.code, sure: result.sure } : undefined
+    if ('trouble' in result) return result.trouble
+    return result.type === 'language' && result.code ? { code: result.code, sure: result.sure } : undefined
   },
 }

@@ -1,0 +1,44 @@
+# Checks the app in real Safari on a Mac, and in Safari on a simulated iPhone.
+name: Safari
+on:
+  workflow_dispatch:
+  push:
+    branches: [safari]
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+        browser: [safari, iphone]
+    name: ${{ matrix.browser }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: sudo safaridriver --enable
+      - name: Start a simulated iPhone
+        if: matrix.browser == 'iphone'
+        run: |
+          id=$(xcrun simctl list devices available -j | node -e '
+            const { devices } = JSON.parse(require("fs").readFileSync(0))
+            const phones = Object.entries(devices).filter(([os]) => /iOS/.test(os)).flatMap(([os, list]) => list.filter((d) => /^iPhone/.test(d.name)).map((d) => ({ os, ...d })))
+            const phone = phones.at(-1)
+            console.error(phone.name, phone.os)
+            console.log(phone.udid)')
+          xcrun simctl bootstatus "$id" -b
+          echo "DEVICE_UDID=$id" >> "$GITHUB_ENV"
+      - run: node tests/safari/check.mjs ${{ matrix.browser }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.browser }}-${{ matrix.os }}
+          path: test-results/safari

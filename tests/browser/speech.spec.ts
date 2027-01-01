@@ -182,6 +182,8 @@ test.describe('speech to text', () => {
     await expect(page.getByRole('alert').filter({ hasText: 'not the file it should be' })).toBeVisible({ timeout: 20_000 })
     await expect(page.getByText('English needs one download')).toBeVisible()
     await app.pick(clip('silent.webm'))
+    await app.button('Not sure? Get a suggestion').click()
+    await expect(page.getByRole('alert').filter({ hasText: 'This file has no sound.' })).toBeVisible()
     await app.make().click()
     await expect(page.getByRole('alert').filter({ hasText: 'This file has no sound.' })).toBeVisible()
   })

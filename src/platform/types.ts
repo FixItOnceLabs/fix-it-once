@@ -72,6 +72,6 @@ export interface Speech {
   isSaved(code: SpokenCode): Promise<boolean>
   /** Gives the words that were said, or what went wrong. Throws if it is stopped. */
   transcribe(file: File, options: { code: SpokenCode; hints: string[]; strength: number }, stop: AbortSignal, onProgress: (now: Progress) => void): Promise<Word[] | Trouble>
-  /** Guesses the language. Undefined if it can't tell. */
-  detect(file: File, stop: AbortSignal): Promise<Heard | undefined>
+  /** Guesses the language, or says what went wrong. Undefined if it can't tell. */
+  detect(file: File, stop: AbortSignal): Promise<Heard | Trouble | undefined>
 }

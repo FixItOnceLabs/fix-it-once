@@ -71,7 +71,7 @@ export function MakeSubtitles({ platform, speech, file, books, replaces, onMade,
   const detect = () => start(async (stop) => {
     setHeard('listening')
     const found = await speech.detect(file, stop)
-    setHeard(found && found.sure >= 0.5 ? found : 'unsure')
+    if (typeof found === 'string') { setHeard(undefined); setTrouble(TROUBLE[found](code)) } else setHeard(found && found.sure >= 0.5 ? found : 'unsure')
   })
   const make = () => start(async (stop) => {
     setHeard(undefined)
