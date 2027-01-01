@@ -66,9 +66,13 @@ const drop = (name, mime, bytes) => js(`
   document.getElementById('root').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }))`, name, mime, Buffer.from(bytes).toString('base64'))
 const lines = () => js(`return [...document.querySelectorAll('[data-text]')].map((e) => e.getAttribute('data-text').replace(/\\n/g, ' '))`)
 const shot = async (name) => writeFileSync(`${shots}/${name}.png`, Buffer.from(await wd('GET', '/screenshot'), 'base64'))
+let visited = false
 const open = async () => {
   await wd('POST', '/url', { url: HOME })
   // A first visit loads twice: the second time with the rules from sw.js.
+  // To the page, a question from the driver may look like a click, which stops that, so wait before asking.
+  if (!visited) await sleep(kind === 'iphone' ? 10_000 : 4000)
+  visited = true
   await until('the faster mode', () => js('return crossOriginIsolated && !!navigator.serviceWorker.controller'), 30_000)
   await js(`window.seen = []; addEventListener('error', (e) => seen.push(e.message)); addEventListener('unhandledrejection', (e) => seen.push(String(e.reason))); addEventListener('securitypolicyviolation', (e) => seen.push('blocked ' + e.blockedURI))`)
   await until('the first screen', () => find('button', '^(Skip|Choose a file)$'))
