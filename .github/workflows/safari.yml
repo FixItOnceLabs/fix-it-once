@@ -4,6 +4,9 @@ on:
   workflow_dispatch:
   push:
     branches: [safari]
+concurrency:
+  group: safari-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:

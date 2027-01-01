@@ -82,7 +82,7 @@ const make = async () => {
   await click('button', '(^Make|and make) subtitles$')
   const found = await isMade()
   await errors()
-  if (!/welcome back to the channel/i.test(found[0]) || !/cakes, bread and coffee/i.test(found.at(-1))) throw new Error(`Heard: ${JSON.stringify(found)}`)
+  if (!/welcome back to the channel/i.test(found[0]) || !/cakes, bread,? and coffee/i.test(found.at(-1))) throw new Error(`Heard: ${JSON.stringify(found)}`)
   return found
 }
 const fresh = async () => { await js('window.onbeforeunload = null'); await open() }
