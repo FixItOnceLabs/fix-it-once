@@ -6,6 +6,8 @@ export interface Cue {
   start: number
   end: number
   text: string
+  /** WebVTT only: the lines between the subtitle before this one and its timing line. */
+  lead?: readonly string[]
   /** Saved words the user chose not to use in this subtitle. */
   skipped: readonly string[]
 }
