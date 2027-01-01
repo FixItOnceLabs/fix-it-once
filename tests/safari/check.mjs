@@ -70,9 +70,15 @@ let visited = false
 const open = async () => {
   await wd('POST', '/url', { url: HOME })
   // A first visit loads twice: the second time with the rules from sw.js.
-  // To the page, a question from the driver may look like a click, which stops that, so wait before asking.
-  if (!visited) await sleep(kind === 'iphone' ? 10_000 : 4000)
-  visited = true
+  // safaridriver on a Mac makes the page think it was clicked, and then it doesn't load again by itself. So this does it.
+  if (!visited) {
+    await sleep(kind === 'iphone' ? 10_000 : 4000)
+    if (await js('return !crossOriginIsolated && !!navigator.serviceWorker.controller && navigator.userActivation.hasBeenActive')) {
+      console.log('      The second load was done by this check, not by the page.')
+      await wd('POST', '/refresh')
+    }
+    visited = true
+  }
   await until('the faster mode', async () => {
     const now = await js('return { isolated: crossOriginIsolated, controlled: !!navigator.serviceWorker.controller, clicked: navigator.userActivation?.hasBeenActive, again: sessionStorage.getItem("fix-it-once-loaded"), how: performance.getEntriesByType("navigation")[0]?.type }')
     if (now.isolated && now.controlled) return true
