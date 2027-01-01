@@ -10,6 +10,10 @@
 - Two misspelled words side by side are saved as one phrase.
 - Near misses are found by sound, for names in Latin letters with a capital and at least five letters. Everyday English words are never taken for a name, apart from two that together sound exactly like one ("glow berry"). They start unticked in the review list.
 - A name split over two subtitles isn't found.
+- A series' names are used on top of the main ones, and win where both know a spelling. What you correct while a series is open is saved to it, unless the name is already in the main book. The JSON and CSV files hold every series.
+- The sample has its own name book, which is never saved.
+- A timing shift stops before zero, and before the line in front of it. Times keep the way they were written.
+- Safari deletes what a site saved after about 7 days of use without a visit to it, unless the site is on the Home Screen. So there the backup reminder comes sooner. An app on the Home Screen of an iPhone has its own storage: back up in Safari and import the file in the app.
 - In text without spaces, such as Chinese or Thai, a saved word can also match inside a longer word.
 - It needs a recent browser: about Chrome or Edge 111, Firefox 128 or Safari 16.4, or later. Older ones show a message.
 
@@ -53,12 +57,24 @@ Later stages need two cross-origin isolation headers. `public/_headers` sets the
    - **Netlify:** drop the folder on https://app.netlify.com/drop.
 3. Open the site, press F12 and type `crossOriginIsolated` in the console. It should say `true`.
 
+### Try it on a phone
+
+The phone needs an `https` address, so a file copied to it can't be installed.
+
+1. Put `dist` online as above, and open the address on the phone.
+2. **Android, in Chrome:** tap **Install** on the start screen, or use the menu, then **Add to Home screen**.
+   **iPhone or iPad, in Safari:** tap Share, then **Add to Home Screen**.
+3. Open it from the Home Screen once while online. After that it opens without a connection.
+4. Turn on flight mode, open it again, and open an SRT file from the phone's file picker.
+
+`npm run build` also writes `sw.js`, which keeps the offline copy. A new version is fetched in the background and used once every window of the old one is closed.
+
 ## How the code is arranged
 
 | Folder | What is in it |
 |---|---|
-| `src/core` | SRT and VTT files, the name book, matching, near misses, learning and editing. Plain TypeScript with no React or browser code. |
-| `src/platform` | What the app needs from the system: saving the name book, opening and saving files, the colour choice. `types.ts` has the interfaces and `browser.ts` the web version. |
+| `src/core` | SRT and VTT files, timing shifts, the name book, series, samples, matching, near misses, learning and editing. Plain TypeScript with no React or browser code. |
+| `src/platform` | What the app needs from the system: saving the name book, opening and saving files, small remembered choices, installing. `types.ts` has the interfaces and `browser.ts` the web version. |
 | `src/hooks`, `src/components`, `src/App.tsx` | The React screens. |
 
 ### Moving to a desktop app with Tauri

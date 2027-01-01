@@ -10,7 +10,7 @@ No account, no upload, no subscription. Just open your subtitles and fix them.
 
 ## Who it's for
 
-- **Video creators:** stop retyping your own name, your guests and your brand in every episode.
+- **Creators and small business owners:** your brand, products and suburb names right in every video and reel.
 - **Teachers and trainers:** get course terms, student names and subject words right across a whole series.
 - **Podcasters and interviewers:** fix a guest's name once, then correct every matching line together.
 - **Community and local groups:** keep place names, family names and words from other languages spelled properly.
@@ -26,6 +26,10 @@ You need an SRT or VTT subtitle file to start. Making subtitles from a video is 
 - Add your names before you start, by pasting a list
 - Get suggestions for saved mistakes, near-miss spellings and wrong capitals
 - Review every match in one list, and fix only the ones you tick
+- Give a course or show its own names, on top of your main name book
+- Shift all subtitles earlier or later, or from one line on, and check it against the video first
+- Pick what you are subtitling, and learn the app with a sample that matches
+- Use it on a small screen, and install it from a hosted copy so it opens without a connection
 - Back up and share your name book as a CSV or JSON file
 - Play a video or audio file alongside your subtitles
 - Your files are processed on your device and are not uploaded
@@ -39,7 +43,9 @@ You need an SRT or VTT subtitle file to start. Making subtitles from a video is 
 
 1. Download `fix-it-once.html`.
 2. Open it in a recent desktop browser.
-3. Click **Try a sample**, or open your own SRT file.
+3. Pick what you are subtitling, then click **Try a sample**, or open your own SRT or VTT file.
+
+To install it on a phone, put it online first. [These steps](DEVELOPING.md#try-it-on-a-phone) take a few minutes.
 
 ## Feedback
 
