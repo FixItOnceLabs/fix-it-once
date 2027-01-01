@@ -53,7 +53,11 @@ $env:BROWSER = "msedge"; npm run test:browser
 
 ## Put it online for free
 
-Speech-to-text is several times faster with two cross-origin isolation headers. `public/_headers` sets them, along with a rule that only lets the page connect to itself and to Hugging Face, for the language packs. Cloudflare Pages and Netlify both read that file on their free plans. GitHub Pages can't set headers, so don't use it.
+Speech-to-text is several times faster with two cross-origin isolation headers. `public/_headers` sets them, along with a rule that only lets the page connect to itself and to Hugging Face, for the language packs.
+
+**GitHub Pages** hosts the public copy at https://fixitoncelabs.github.io/fix-it-once/. Every push to `main` publishes it, then checks it in Chrome (`.github/workflows/pages.yml`). GitHub Pages can't send headers, so `sw.js` adds them, and a first visit loads twice. To host your own copy this way, choose **GitHub Actions** as the source in the repository's Pages settings.
+
+Cloudflare Pages and Netlify read `public/_headers` themselves, on their free plans:
 
 1. Run `npm run build`.
 2. Upload the `dist` folder:
@@ -65,7 +69,7 @@ Speech-to-text is several times faster with two cross-origin isolation headers. 
 
 The phone needs an `https` address, so a file copied to it can't be installed.
 
-1. Put `dist` online as above, and open the address on the phone.
+1. Open https://fixitoncelabs.github.io/fix-it-once/, or your own copy, on the phone.
 2. **Android, in Chrome:** tap **Install** on the start screen, or use the menu, then **Add to Home screen**.
    **iPhone or iPad, in Safari:** tap Share, then **Add to Home Screen**.
 3. Open it from the Home Screen once while online. After that it opens without a connection.
@@ -96,7 +100,7 @@ The `Speech` interface can stay on the web worker, or call TinyASR's Rust librar
 - `public/tinyasr` holds TinyASR's own WebAssembly files from commit `388ffb2` (1 January 2027, Apache 2.0). The project has no version tags. `download.ts` and `core/speech.ts` list the SHA-256 of every file, and a file that doesn't match is refused.
 - The language packs come from one fixed version of `TelegramMessenger/TinyASR` on Hugging Face, and are kept in the browser's cache `tinyasr-packs`.
 - To update: replace the files, then the commit, the Hugging Face version and the SHA-256 values.
-- `speech/index.ts` starts a new worker for each job and ends it afterwards, so cancelling or a crash leaves nothing behind. `sound.ts` reads the file bit by bit with Mediabunny, `engine.ts` talks to TinyASR, and `helper.ts` is one of up to three extra threads.
+- `speech/index.ts` starts a new worker for each job and ends it afterwards, so cancelling or a crash leaves nothing behind. `sound.ts` reads the file bit by bit with Mediabunny, `engine.ts` talks to TinyASR, and `helper.ts` is one of up to three extra threads. An iPhone or iPad gets none, because they crash there, and if one crashes elsewhere the job starts again without them.
 
 ## Licences
 

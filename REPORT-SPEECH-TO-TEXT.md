@@ -13,7 +13,27 @@ Version 0.4.0, tested on 1 January 2027 on Linux.
 - Not tested in Firefox: four phone simulations, and speech-to-text without a connection.
 - In the last full Firefox run, one older test failed because reloading the page had cancelled a font that was still loading. The test now ignores that. It passed 10 times in a row.
 
-## What changed
+## Update: version 0.4.1, in Safari and online
+
+| What was run | Result |
+|---|---|
+| https://fixitoncelabs.github.io/fix-it-once/ in Chrome, at computer and phone size: speech-to-text with the real download, installing, no connection (10 checks) | Pass |
+| Safari 27.2 on macOS 15.8 and 26.7, on GitHub's Macs (9 checks) | Pass |
+| Safari 26.2 on a simulated iPhone, iOS 26.2 (9 checks) | Pass |
+| WebKitGTK 2.52 on Linux (9 checks) | Pass |
+| Unit tests (128) | Pass |
+| Browser tests of the site (53) | Chromium and Edge pass. Firefox: 48 pass, 5 not tested |
+| Browser tests of the one file in Chromium (41) | Pass. One test first failed because it reloaded too soon after a change. It now waits. |
+
+- **Fixed:** on an iPhone the extra threads crashed with "Out of bounds memory access", and subtitles only came after a 20 second wait. iPhones and iPads now use one core. If a thread crashes anywhere else, the job starts again without them at once.
+- **Changed:** the app adds its security rules itself, because GitHub Pages can't send them. A first visit therefore loads twice. If someone clicks before that, speech-to-text uses one core until the next visit.
+- **Changed:** "Get a suggestion" now says what is wrong with a file it can't use.
+- On the Macs the test driver counts as a click, so there the check did the second load itself. In the simulated iPhone the page clicked its own buttons, because the driver's taps didn't reach it.
+- On the simulated iPhone one 13 second clip took 75 seconds once, and 5 to 13 seconds the other times. Its speed says little about a real iPhone.
+- The published copy was not tested in Safari. Safari ran the same files from the test computer.
+- Still not tested: a real iPhone or Android phone, including its speed and memory, Windows, and screen readers.
+
+## What changed in 0.4.0
 
 | Step | Result | What was checked |
 |---|---|---|
@@ -85,8 +105,7 @@ A real phone will be slower. Without the two headers in `public/_headers` the ap
 
 ## Not tested
 
-- Real phones, Safari, Windows and Mac computers, and screen readers.
-- Putting it online on a real host.
+- Real phones, Windows computers and screen readers. Safari, Macs and a real host were tested later, see the update above.
 - English mixed into Hindi on real recordings, beyond single words.
 - Hints in Hindi, Telugu, Malay and Chinese.
 
