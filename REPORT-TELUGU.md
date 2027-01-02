@@ -37,10 +37,13 @@ Both were chosen on 320 short clips and 6 whole videos. Silence, noise and a pla
 - The 53 browser tests of the site pass in Chromium 159 and Edge 159. In Firefox 162, 48 pass and 5 can't run there.
 - The 41 browser tests of the one-file version pass in Chromium. It only edits subtitles, so this change doesn't affect it.
 - The browser tests make subtitles in English. Telugu was checked by hand in Chromium, with the recordings in the first and last row.
+- Real Safari and Safari on a simulated iPhone pass their checks on a GitHub Mac with macOS 26, in English. The same checks on macOS 15 had not finished when this was written.
+- The live site passes its 10 checks in Chrome, in English.
+- Telugu with the real download from Hugging Face makes Telugu subtitles in Chromium.
 
 ## Not tested
 
-- Real phones and Safari with this version, and Telugu on a phone-size screen.
+- Real phones, and Telugu in Safari or on a phone-size screen.
 - Name hints in Telugu.
 - Songs and loud background music in Telugu.
 
