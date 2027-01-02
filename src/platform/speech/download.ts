@@ -58,8 +58,15 @@ async function get(url: string, sha256: string, size?: number, onProgress?: (loa
 const unpack = async (bytes: Uint8Array<ArrayBuffer>) =>
   new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
 
-export const getPack = async (code: SpokenCode, onProgress: (loaded: number) => void) =>
-  unpack(await get(packUrl(code), spoken(code).sha256, spoken(code).bytes, onProgress))
+export async function getPack(code: SpokenCode, onProgress: (loaded: number) => void) {
+  const { sha256, bytes, skips } = spoken(code), pack = await unpack(await get(packUrl(code), sha256, bytes, onProgress))
+  if (skips) {
+    const numbers = new DataView(pack.buffer)
+    if (numbers.getFloat32(skips.at, true) !== skips.was) throw new Error('The language pack is not laid out as expected')
+    numbers.setFloat32(skips.at, skips.now, true)
+  }
+  return pack
+}
 
 /** TinyASR itself, from commit 388ffb2 of github.com/dkaraush/tinyasr. These files come with the app.
  * The packed ones are gzip files under another name, because some servers unpack a .gz on the way. */

@@ -54,3 +54,36 @@ export function mix(planes: Float32Array, channels: number): Float32Array {
   for (let i = 0; i < frames; i++) out[i] = Number.isFinite(out[i]) ? Math.max(-1, Math.min(1, out[i]!)) : 0
   return out
 }
+
+/** In seconds. Shorter pieces than these cut more words in half, and longer ones lost more words. */
+const SHORTEST_PIECE = 4, LONGEST_PIECE = 8
+/** Loudness is compared in steps of 10 ms, over 0.3 s at a time. */
+const STEP = RATE / 100, QUIET = 30
+
+/** Cuts sound that arrives bit by bit into short pieces, each time where it is quietest. */
+export class Cutter {
+  private rest = new Float32Array(0)
+
+  /** With nothing, it gives out what is left. */
+  push(samples?: Float32Array): Float32Array[] {
+    if (!samples) { const last = this.rest; this.rest = new Float32Array(0); return last.length ? [last] : [] }
+    let sound = new Float32Array(this.rest.length + samples.length)
+    sound.set(this.rest)
+    sound.set(samples, this.rest.length)
+    const pieces: Float32Array[] = []
+    while (sound.length >= LONGEST_PIECE * RATE) {
+      const from = SHORTEST_PIECE * RATE, steps = (LONGEST_PIECE - SHORTEST_PIECE) * 100
+      const power = Array.from({ length: steps }, (_, i) => sound.subarray(from + i * STEP, from + (i + 1) * STEP).reduce((sum, v) => sum + v * v, 0))
+      let now = power.slice(0, QUIET).reduce((a, b) => a + b, 0), least = now, at = 0
+      for (let i = 1; i + QUIET <= steps; i++) {
+        now += power[i + QUIET - 1]! - power[i - 1]!
+        if (now < least) { least = now; at = i }
+      }
+      const cut = from + (at + QUIET / 2) * STEP
+      pieces.push(sound.slice(0, cut))
+      sound = sound.slice(cut)
+    }
+    this.rest = sound
+    return pieces
+  }
+}

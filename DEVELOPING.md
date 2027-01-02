@@ -100,6 +100,7 @@ The `Speech` interface can stay on the web worker, or call TinyASR's Rust librar
 - `public/tinyasr` holds TinyASR's own WebAssembly files from commit `388ffb2` (1 January 2027, Apache 2.0). The project has no version tags. `download.ts` and `core/speech.ts` list the SHA-256 of every file, and a file that doesn't match is refused.
 - The language packs come from one fixed version of `TelegramMessenger/TinyASR` on Hugging Face, and are kept in the browser's cache `tinyasr-packs`.
 - To update: replace the files, then the commit, the Hugging Face version and the SHA-256 values.
+- In Telugu TinyASR leaves out most of a long recording. So `engine.ts` gives it pieces of 4 to 8 seconds, and `download.ts` changes one number in the pack after checking it (`skips` in `core/speech.ts`). `REPORT-TELUGU.md` has the measurements. Look at both again when the pack changes.
 - `speech/index.ts` starts a new worker for each job and ends it afterwards, so cancelling or a crash leaves nothing behind. `sound.ts` reads the file bit by bit with Mediabunny, `engine.ts` talks to TinyASR, and `helper.ts` is one of up to three extra threads. An iPhone or iPad gets none, because they crash there, and if one crashes elsewhere the job starts again without them.
 
 ## Licences

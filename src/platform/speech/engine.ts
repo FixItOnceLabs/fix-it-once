@@ -1,4 +1,5 @@
-import type { Word } from '@/core/speech'
+import { Cutter, RATE } from '@/core/audio'
+import { addPiece, type Word } from '@/core/speech'
 import { getEngineFile } from './download'
 import type { HelperStart } from './helper'
 
@@ -16,6 +17,7 @@ interface Exports {
   tinyasr_file_push(file: number, sound: number, samples: number): void
   tinyasr_file_finish(file: number): void
   tinyasr_file_next(file: number): number
+  tinyasr_file_free(file: number): void
   tinylid_load(model: number, size: number): number
   tinylid_set_vad(model: number, vad: number, size: number): number
   tinylid_detect(model: number, sound: number, samples: number, candidates: number, out: number, outSize: number, sure: number): number
@@ -82,20 +84,41 @@ export class Engine {
   }
   private bytes = (sound: Float32Array) => new Uint8Array(sound.buffer, sound.byteOffset, sound.byteLength)
 
-  /** Starts on a recording. Give it the sound piece by piece, then `undefined`; each time it answers with new words. */
-  listen(pack: Uint8Array, vad: Uint8Array, language: string, hints: string, strength: number) {
+  /**
+   * Starts on a recording. Give it the sound piece by piece, then `undefined`; each time it adds the new words to `words`.
+   * With `short`, TinyASR starts afresh every few seconds, because in some languages it leaves out most of a long recording.
+   */
+  listen(pack: Uint8Array, vad: Uint8Array, language: string, hints: string, strength: number, short: boolean, words: Word[]) {
     const { ex } = this, error = ex.tinyasr_alloc(512)
     const must = (made: number) => { if (!made) throw new Error(this.text(error)); return made }
     const models = must(this.with(pack, (p) => this.with(vad, (v) => ex.tinyasr_load(p, pack.length, v, vad.length, error, 512))))
     if (this.threads > 1) ex.tinyasr_set_parallel_for(models, ex.tinyasr_web_parallel_for(), 0, this.threads)
-    const file = must(ex.tinyasr_file_new(models, this.putText(language), BEAM, error, 512))
-    if (hints && strength > 0) ex.tinyasr_file_set_context(file, this.putText(hints), 0, 0, strength)
-    return (sound?: Float32Array): Word[] => {
+    const code = this.putText(language), names = hints && strength > 0 ? this.putText(hints) : 0
+    const open = () => {
+      const file = must(ex.tinyasr_file_new(models, code, BEAM, error, 512))
+      if (names) ex.tinyasr_file_set_context(file, names, 0, 0, strength)
+      return file
+    }
+    const hear = (file: number, sound?: Float32Array) => {
       if (sound) this.with(this.bytes(sound), (at) => ex.tinyasr_file_push(file, at, sound.length))
       else ex.tinyasr_file_finish(file)
-      const words: Word[] = []
-      for (let at; (at = ex.tinyasr_file_next(file));) words.push(...JSON.parse(this.text(at)) as Word[])
-      return words
+      const heard: Word[] = []
+      for (let at; (at = ex.tinyasr_file_next(file));) heard.push(...JSON.parse(this.text(at)) as Word[])
+      return heard
+    }
+    if (!short) {
+      const file = open()
+      return (sound?: Float32Array) => { words.push(...hear(file, sound)) }
+    }
+    const cutter = new Cutter()
+    let from = 0
+    return (sound?: Float32Array) => {
+      for (const piece of sound ? cutter.push(sound) : cutter.push()) {
+        const file = open(), heard = [...hear(file, piece), ...hear(file)]
+        ex.tinyasr_file_free(file)
+        addPiece(words, heard.map((w) => ({ ...w, start: w.start + from, end: w.end + from })))
+        from += piece.length / RATE
+      }
     }
   }
 

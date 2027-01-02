@@ -21,10 +21,10 @@ async function transcribe({ base, code, hints, strength, helpers }: Job, sound: 
   })
   progress({ step: 'start' })
   const vad = await getEngineFile(base, 'silero_vad.packed'), engine = await Engine.start(base, helpers)
-  const hear = engine.listen(pack, vad, code, hints, strength), words: Word[] = []
+  const words: Word[] = [], hear = engine.listen(pack, vad, code, hints, strength, Boolean(spoken(code).skips), words)
   let done = 0
   const add = (piece?: Float32Array) => {
-    words.push(...hear(piece))
+    hear(piece)
     done += (piece?.length ?? 0) / RATE
     progress({ step: 'listen', done: Math.min(done, sound.duration), total: sound.duration, heard: words.slice(-12).map((w) => (w.join ? '' : ' ') + w.text).join('').trim() })
   }

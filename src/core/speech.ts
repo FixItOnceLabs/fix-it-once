@@ -17,13 +17,18 @@ export interface Spoken {
   beta?: boolean
   /** Written in another alphabet, so English words inside it stand out. */
   otherScript?: boolean
+  /**
+   * For a language where TinyASR leaves out a lot of speech. It then hears the recording in short pieces, and the number
+   * at this place in the unpacked file is changed: it says how ready the model is to write nothing.
+   */
+  skips?: { at: number; was: number; now: number }
 }
 
 /** The languages on offer, by TinyASR's code for them. */
 export const SPOKEN = {
   en: { label: 'English', pack: 'en-ru-uk', bytes: 33_400_935, sha256: '5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53' },
   hi: { label: 'Hindi', pack: 'hi-mr-ur', bytes: 31_845_582, sha256: 'e3e961db0dfb0fc7508b70015280a1e7aae97d5a458840ca08b7d475e59a94ed', names: 'hi', otherScript: true },
-  te: { label: 'Telugu', pack: 'ta-te-kn-ml', bytes: 38_749_394, sha256: '650a602c38c3472f0edc7aed79419fa059dc1b8887dc2e49e2333503add04853', names: 'te', beta: true, otherScript: true },
+  te: { label: 'Telugu', pack: 'ta-te-kn-ml', bytes: 38_749_394, sha256: '650a602c38c3472f0edc7aed79419fa059dc1b8887dc2e49e2333503add04853', names: 'te', beta: true, otherScript: true, skips: { at: 41_078_472, was: 1.0063533782958984, now: -0.4936466217041016 } },
   ms: { label: 'Malay', pack: 'id-ms', bytes: 31_307_736, sha256: '5f4dc3a9a59b4ffbac3dfcef3cbd487c1859cb3967f38c1400e7a85230ae7eac', names: 'ms' },
   'zh-Hans': { label: 'Chinese (Simplified)', pack: 'zh', bytes: 37_248_428, sha256: '533cd1ccf30fc6f4e0308dfa81f80f0323bacc51a927c1850a24e7a8e176bb59', names: 'zh', otherScript: true },
 } as const satisfies Record<string, Spoken>
@@ -51,6 +56,25 @@ export function hintsFor(books: Books, code: SpokenCode): string[] {
     if (hints.size === MOST_HINTS) break
   }
   return [...hints]
+}
+
+/** A gap shorter than this, in seconds, means that a piece ended while someone was still speaking. */
+const SPEAKING = 0.5
+
+/** Adds the words of the next short piece, and takes away the marks that only come from where the sound was cut. */
+export function addPiece(words: Word[], piece: readonly Word[]) {
+  const last = words.at(-1), first = piece[0]
+  if (last && first && first.start - last.end < SPEAKING) last.text = last.text.replace(/(?<=.)[.…]+$/u, '')
+  const open = new Set<string>()
+  for (const word of piece) {
+    let { text } = word
+    for (const quote of ["'", '"']) {
+      if (text.startsWith(quote) && text.length > 1) open.add(quote)
+      // TinyASR often ends a Telugu sentence with a quotation mark that was never opened.
+      if (text.endsWith(quote) && !open.delete(quote)) text = text.slice(0, -1)
+    }
+    if (text) words.push({ ...word, text })
+  }
 }
 
 export interface Line { start: number; end: number; text: string }

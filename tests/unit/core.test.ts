@@ -1,14 +1,14 @@
 import { describe, expect, it, test } from 'vitest'
 import { formatCsv, formatJson, parseCsv, parseJson, parsePasted } from '@/core/bookfile'
 import { cueAt, editCue, emptyProject, findMatches, skipName, useMatches, useName, type Project } from '@/core/editor'
-import { mix, RATE, Resampler } from '@/core/audio'
+import { Cutter, mix, RATE, Resampler } from '@/core/audio'
 import { findHits, replaceAll } from '@/core/matching'
 import { findCorrections, findSuggestions } from '@/core/memory'
 import { fromPairs, makeName, mergeNames, remember, removeName, saveName, type NameBook } from '@/core/names'
 import { decodeText, formatSrt, parseSrt } from '@/core/srt'
 import { isTopic, sampleSrt, starterNames, TOPICS, type TopicId } from '@/core/samples'
 import { addLists, namesInUse, openSeries, ownNames, putBack, removeSeries, SAMPLE, type Books } from '@/core/series'
-import { HINTS, hintsFor, isSpoken, mixesEnglish, SPOKEN, toLines, toSrt, type Word } from '@/core/speech'
+import { addPiece, HINTS, hintsFor, isSpoken, mixesEnglish, SPOKEN, toLines, toSrt, type Word } from '@/core/speech'
 import { formatSubtitles, parseSubtitles } from '@/core/subtitles'
 import { earliestShift, shiftCues } from '@/core/timing'
 
@@ -452,8 +452,40 @@ describe('sound', () => {
     const sound = tone(440, RATE)
     expect(new Resampler(RATE).push(sound)).toBe(sound)
   })
+  it('cuts long sound into short pieces in the pauses, whatever the size of the bits it arrives in, and loses nothing', () => {
+    const sound = tone(300, RATE, 20)
+    for (const pause of [5, 11.5]) sound.fill(0, pause * RATE, (pause + 0.4) * RATE)
+    for (const bits of [1000, 70_000, sound.length]) {
+      const cutter = new Cutter(), pieces: Float32Array[] = []
+      for (let i = 0; i < sound.length; i += bits) pieces.push(...cutter.push(sound.slice(i, i + bits)))
+      pieces.push(...cutter.push())
+      const ends = pieces.map((p) => p.length / RATE)
+      expect(ends[0]).toBeCloseTo(5.2, 0)
+      expect(ends[0]! + ends[1]!).toBeCloseTo(11.7, 0)
+      expect(Math.max(...ends)).toBeLessThanOrEqual(8)
+      expect(pieces.flatMap((p) => [...p])).toEqual([...sound])
+    }
+    expect(new Cutter().push()).toEqual([])
+  })
   it('mixes channels', () => expect([...mix(Float32Array.of(1, 0, 0, 1), 2)]).toEqual([0.5, 0.5]))
   it('turns broken samples into silence', () => expect([...mix(Float32Array.of(NaN, Infinity, 0.25, -3), 1)]).toEqual([0, 0, 0.25, -1]))
+})
+
+describe('words from short pieces', () => {
+  const add = (...pieces: [string, number, number][][]) => {
+    const words: Word[] = []
+    for (const piece of pieces) addPiece(words, piece.map(([text, start, end]) => ({ text, start, end })))
+    return words.map((w) => w.text)
+  }
+  it('drops a full stop where the sound was cut in the middle of speech, and keeps one before a pause', () => {
+    expect(add([['మీరు', 0, 1], ['నాకు.', 1, 2]], [['చెప్పారు.', 2.1, 3]], [['సరే.', 4, 5]])).toEqual(['మీరు', 'నాకు', 'చెప్పారు.', 'సరే.'])
+    expect(add([['నాకు...', 1, 2]], [['చెప్పారు', 2.1, 3]])).toEqual(['నాకు', 'చెప్పారు'])
+  })
+  it('drops a quotation mark that was never opened, and keeps a pair', () => {
+    expect(add([['ఉన్నాయి.\'', 0, 1], ["'", 1, 2]])).toEqual(['ఉన్నాయి.'])
+    expect(add([["'సరే'", 0, 1], ['"నేను', 1, 2], ['వస్తా"', 2, 3]])).toEqual(["'సరే'", '"నేను', 'వస్తా"'])
+  })
+  it('adds nothing for a piece without words', () => expect(add([['సరే.', 0, 1]], [], [['మీరు', 5, 6]])).toEqual(['సరే.', 'మీరు']))
 })
 
 describe('words to subtitles', () => {
