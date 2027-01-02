@@ -142,6 +142,16 @@ try {
     await drop('next.srt', '', SRT('Back in wooloomooloo.'))
     await until('the suggestion', () => find('[data-use]', 'Woolloomooloo'))
   })
+  await check('what this browser does with a WhatsApp-style Opus file', async () => JSON.stringify(await wd('POST', '/execute/async', { script: `
+    const done = arguments[arguments.length - 1], bytes = Uint8Array.from(atob(arguments[0]), (c) => c.charCodeAt(0));
+    (async () => {
+      const out = { canPlayType: new Audio().canPlayType('audio/ogg; codecs=opus') }
+      try { out.audioDecoder = (await AudioDecoder.isConfigSupported({ codec: 'opus', sampleRate: 48000, numberOfChannels: 1 })).supported } catch (e) { out.audioDecoder = String(e) }
+      try { out.decodeAudioData = (await new OfflineAudioContext(1, 1, 48000).decodeAudioData(bytes.slice().buffer)).duration } catch (e) { out.decodeAudioData = String(e) }
+      const sound = new Audio(URL.createObjectURL(new Blob([bytes], { type: 'audio/ogg' })))
+      out.plays = await new Promise((end) => { sound.onloadedmetadata = () => end(sound.duration); sound.onerror = () => end('error ' + sound.error.code); setTimeout(() => end('no answer'), 5000) })
+      done(out)
+    })()`, args: [clip('voice-note.opus').toString('base64')] })))
   await check('plays a video', async () => {
     await fresh()
     await drop('shop.mp4', 'video/mp4', clip('shop.mp4'))
@@ -153,8 +163,8 @@ try {
     return (await until('an answer', () => js(`return document.body.innerText.match(/Sounds like English|Could not tell/)?.[0]`), 60_000)).replace(/^Could.*/, () => { throw new Error('Could not tell') })
   })
   await check('makes subtitles from MP4, with the real download', make)
-  for (const [name, mime] of [['shop.webm', 'video/webm'], ['shop.mp4', 'video/mp4']])
-    await check(`makes subtitles from ${name} with the saved language`, async () => {
+  for (const [name, mime] of [['voice-note.opus', 'audio/ogg; codecs=opus'], ['voice-note.opus', ''], ['shop.webm', 'video/webm'], ['shop.mp4', 'video/mp4']])
+    await check(`makes subtitles from ${name} ${mime} with the saved language`, async () => {
       await fresh()
       await drop(name, mime, clip(name))
       await until('the language to be saved', () => js(`return /saved on this device/.test(document.body.innerText)`))
